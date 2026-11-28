@@ -5,9 +5,13 @@ winners against losers? Twelve well-known single factors, each in its own notebo
 same grid: three rebalance frequencies, three size universes, and each run without costs and
 with the costs of a $1M book.
 
-**Question per factor.** The return of a long-short quintile book: long the fifth of the
-universe the literature expects to win, short the fifth it expects to lose. For the
-earnings yield (the inverse of P/E), that is long the lowest P/E against short the highest.
+**Question per factor.** Does sorting on the factor separate winners from losers? Three views:
+
+- **Long-short:** long the fifth of the universe that the literature expects to win, short the
+  fifth it expects to lose. For the earnings yield (the inverse of P/E), that is long the lowest
+  P/E against short the highest.
+- **Long-only:** the winning fifth alone, fully invested, against SPY.
+- **Quintiles:** all five fifths, each held alone, to see whether returns rise from Q1 to Q5.
 
 ## Method
 
@@ -18,8 +22,14 @@ earnings yield (the inverse of P/E), that is long the lowest P/E against short t
   day's sort.
 - **Rebalancing:** daily, weekly (the last trading day of each week) or biweekly (that day in
   every second week). The signal is taken at a close and traded at the next close (lag 1).
-- **Book:** equal weights, +1 long and -1 short (gross 2). It drifts between rebalances and
-  trades back to target at each one.
+- **Books:** equal weights. Every book drifts between rebalances and trades back to target at
+  each one.
+  - *long-short:* +1 long and −1 short (gross 2);
+  - *long-only:* the top fifth, weights summing to 1, no borrow;
+  - *quintiles:* each fifth alone. They are rebalanced biweekly only, the frequency with the best
+    net return in most cells; all three frequencies would mean 45 more backtests per factor.
+    Q5 is the long-only biweekly book, and Q1 holds the long-short book's short leg (the tests
+    check both).
 - **Costs ($1M book):** `unimatrix-zero`'s `CostModel(aum=1_000_000)`:
   - the effective half-spread fitted from trades and quotes (decision 0017), year by year;
   - 1 bp commission;
@@ -29,6 +39,15 @@ earnings yield (the inverse of P/E), that is long the lowest P/E against short t
   hold the same positions, so the difference between them is the costs alone. (A separate
   `NO_COSTS` run gives the same daily returns to within 0.0002%: borrow slightly shrinks the
   NAV that the gross P&L is divided by.)
+- **Statistics** for every backtest, without costs and with them:
+  - annual return, volatility, Sharpe, Sortino (downside deviation of losing days) and t-stat;
+  - max drawdown and Calmar (annual return / max drawdown);
+  - the longest and the average drawdown duration in trading days (a run below a previous peak;
+    one still open at the end counts so far);
+  - beta to SPY;
+  - turnover and costs a year.
+
+  The ratios and durations come from `unimatrix_zero.stats`.
 - **Period:** 2012-01 to the last stored session. Short interest starts 2018-01, when FINRA's
   data begins.
 
@@ -53,16 +72,18 @@ earnings yield (the inverse of P/E), that is long the lowest P/E against short t
 ```bash
 uv run pytest projects/species-designation
 cd projects/species-designation/notebooks
-uv run jupyter nbconvert --to notebook --execute --inplace 01_earnings_yield.ipynb   # ~8 minutes
+uv run jupyter nbconvert --to notebook --execute --inplace 01_earnings_yield.ipynb   # ~20 minutes
 ```
 
 The grid is in `configs/grid.toml`, and the code in `src/species_designation/`
-(`FactorStudy`, `FactorResult`, `rebalance_dates`, `portfolio`). Each panel and each run is cached
+(`FactorStudy`, `FactorResult`, `rebalance_dates`, `portfolio`, `quintile_portfolio`). Each panel and each run is cached
 under `_cache/` (git-ignored), keyed by the grid and the last stored session. A re-run after new
 data recomputes; a re-run on the same data reads the cache. `99_summary` reads the twelve
 factors' caches, so run it after the factor notebooks.
 
 ## Results (2012-01 to 2026-11-27, run 2026-11-28)
+
+### Long-short
 
 Long-short return in percent a year, **rebalanced biweekly**, shown as *zero costs / $1M
 costs*. Biweekly had the best net return in 25 of the 36 factor-universe pairs. The last column
@@ -109,3 +130,48 @@ frequency, is in the notebooks.
 - **What $1M pays per dollar traded:** about 6.2 bp in the top 1,000, 4.8 bp in the top 500
   and 4.0 bp in the top 100 (half-spread, 1 bp commission, impact). Borrow adds 0.25-0.4% a
   year. Impact is small at this size; spreads and turnover decide the cost.
+
+### Long-only: the top fifth alone
+
+Rebalanced biweekly, with $1M costs. Each cell is *return % a year / Sharpe ratio / max
+drawdown %*. SPY over the same years: **14.4 / 0.89 / −34**.
+
+| Factor | Top 1,000 | Top 500 | Top 100 |
+|---|---|---|---|
+| `earnings_yield` (low P/E) | 11.5 / 0.64 / −50 | 11.7 / 0.68 / −46 | 9.4 / 0.58 / −38 |
+| `book_to_market` (low P/B) | 10.7 / 0.60 / −50 | 11.5 / 0.67 / −46 | 9.8 / 0.58 / −45 |
+| `fcf_yield` | 13.4 / 0.74 / −46 | 14.7 / 0.85 / −40 | 12.2 / 0.79 / −32 |
+| `ebit_to_ev` | 10.6 / 0.61 / −48 | 11.0 / 0.67 / −41 | 8.9 / 0.60 / −31 |
+| `roe` | 13.6 / 0.82 / −37 | 13.4 / 0.84 / −35 | 13.9 / 0.84 / −33 |
+| `accruals` | 12.2 / 0.66 / −38 | 13.7 / 0.76 / −34 | **16.4 / 0.93 / −32** |
+| `asset_growth` | 11.4 / 0.69 / −41 | 11.2 / 0.72 / −37 | 12.9 / 0.85 / −31 |
+| `share_issuance` | 14.4 / 0.83 / −45 | 14.8 / 0.88 / −40 | 13.9 / 0.82 / −37 |
+| `momentum_12_1` | 13.2 / 0.69 / −37 | 13.6 / 0.72 / −34 | 15.0 / 0.71 / −42 |
+| `reversal_1m` | 9.9 / 0.52 / −47 | 11.2 / 0.60 / −44 | 11.1 / 0.60 / −36 |
+| `volatility_3m` (low vol) | 10.1 / 0.81 / −37 | 10.4 / 0.84 / −34 | 8.9 / 0.73 / −31 |
+| `si_pct_float` (from 2018; SPY 13.3 / 0.75 / −34) | 10.2 / 0.62 / −39 | 11.8 / 0.72 / −37 | 14.2 / 0.84 / −33 |
+
+- **Low P/E long-only made 9-12% a year against SPY's 14.4%.** The value books trailed SPY by
+  2.6-5.5 points a year.
+- **Higher Sharpe ratio than SPY:** only accruals in the top 100 (0.93), and, from 2018, the
+  least shorted top-100 names (0.84 against SPY's 0.75 over those years).
+- **Close to SPY:** FCF yield, ROE and share issuance in the top 500 earn its return, with a
+  little less Sharpe ratio.
+- **Low volatility** came close to SPY's Sharpe ratio at a beta of 0.62-0.65.
+- **Drawdowns:** equal-weighted books fell further than SPY in 2020 (−31% to −50%).
+
+### Quintiles, drawdown durations, Sortino and Calmar
+
+- **Quintile staircases.** Each quintile alone (biweekly, zero costs) rises at every step from
+  Q1 to Q5 in the top 1,000 for FCF yield, ROE, share issuance and short-term reversal.
+- **Inverted:** P/E in the top 100, and low volatility in the top 500 and 100 (in raw
+  returns).
+- **Elsewhere one end does the work,** typically a bad Q1 (FCF yield, top 100) or a good Q5
+  (accruals, momentum).
+- **Drawdown durations ($1M costs):**
+  - the value long-short books and low volatility spent 2,250-3,700 trading days (9-15 years)
+    below an early peak; most never recovered;
+  - FCF yield's longest drawdown is about 1,000 days, and SPY's 488;
+  - long-only books' longest drawdowns run 320-820 days.
+- **Calmar:** the best long-short book (FCF yield, top 500) reaches 0.20, against SPY's 0.43.
+  Sortino ranks the books as the Sharpe ratio does.

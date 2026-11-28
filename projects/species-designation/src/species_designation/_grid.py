@@ -1,10 +1,12 @@
-"""The grid: rebalance dates per frequency, the quintile portfolio per universe, one engine run
-per cell (cached under _cache/, git-ignored), and the tables the notebooks show."""
+"""The grid: rebalance dates per frequency, the books per universe (long-short quintiles, the
+top quintile long-only, and each quintile alone), one engine run per cell (cached under _cache/,
+git-ignored), and the tables the notebooks show."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 import tomllib
 from collections.abc import Iterable
@@ -19,8 +21,12 @@ from unimatrix_zero import CostModel, by_year, quantile_weights, stats
 PROJECT = Path(__file__).resolve().parents[2]
 CONFIG = PROJECT / "configs" / "grid.toml"
 FREQUENCIES = ("daily", "weekly", "biweekly")
+BOOKS = ("long-short", "long-only")
+QUINTILES = (1, 2, 3, 4, 5)
+QUINTILE_FREQUENCY = "biweekly"   # quintile books run at one frequency: the best after costs in most cells
 EPOCH = date(2000, 1, 3)   # a Monday: biweekly weeks count from here, so they do not move with the start
 DAILY = ["date", "gross", "net", "long", "short", "borrow", "cost", "turnover"]
+CASES = (("zero", "gross"), ("$1M", "net"))   # cost case -> the engine's daily column
 YEAR = 252
 
 
@@ -45,38 +51,77 @@ def rebalance_dates(dates: Iterable[date], frequency: str) -> list[date]:
     raise ValueError(f"frequency must be one of {FREQUENCIES}, not {frequency!r}")
 
 
-def portfolio(panel: pl.DataFrame, signal: str, universe: int, frequency: str, q: float) -> pl.DataFrame:
-    """Quintile long-short weights (date = signal date) for the top `universe` names by rank on
-    each rebalance date, among those that have the signal."""
+def _sortable(panel: pl.DataFrame, signal: str, universe: int, frequency: str) -> pl.DataFrame:
     keep = rebalance_dates(panel["date"].unique().to_list(), frequency)
-    p = panel.filter(pl.col("rank") <= universe, pl.col(signal).is_not_null(), pl.col("date").is_in(keep))
-    return quantile_weights(p, signal, q=q)
+    return panel.filter(pl.col("rank") <= universe, pl.col(signal).is_not_null(), pl.col("date").is_in(keep))
+
+
+def portfolio(panel: pl.DataFrame, signal: str, universe: int, frequency: str, q: float,
+              book: str = "long-short") -> pl.DataFrame:
+    """Weights (date = signal date) for the top `universe` names by rank on each rebalance date,
+    among those that have the signal: long the top `q` and short the bottom `q`, or (long-only)
+    the top `q` alone, fully invested."""
+    if book not in BOOKS:
+        raise ValueError(f"book must be one of {BOOKS}, not {book!r}")
+    return quantile_weights(_sortable(panel, signal, universe, frequency), signal, q=q,
+                            long_short=book == "long-short")
+
+
+def quintile_portfolio(panel: pl.DataFrame, signal: str, universe: int, frequency: str, k: int) -> pl.DataFrame:
+    """Equal weights in quintile k (5 = the side the signal's direction expects to win), long
+    only. The cut is quantile_weights' own: quintile 5 holds the names of the long-only book and
+    quintile 1 those of the long-short book's short leg."""
+    from neural_processor import SIGNALS
+    if k not in QUINTILES:
+        raise ValueError(f"k must be one of {QUINTILES}")
+    p = _sortable(panel, signal, universe, frequency)
+    x = (pl.col(signal) * SIGNALS[signal].direction)
+    pct = (x.rank("ordinal").over("date") - 0.5) / pl.len().over("date")
+    p = p.filter(x.is_finite()).with_columns((pct * 5).ceil().clip(1, 5).cast(pl.Int8).alias("quintile"))
+    return (p.filter(pl.col("quintile") == k)
+            .with_columns((1.0 / pl.len().over("date")).alias("weight"))
+            .select("date", "security_id", "weight", "ticker", "sector", "issuer_market_cap")
+            .sort("date", "security_id"))
+
+
+def _beta(r: pl.DataFrame, col: str, market: pl.DataFrame) -> float | None:
+    j = r.select("date", col).join(market.select("date", pl.col("ret").alias("__m")), on="date").drop_nulls()
+    var = float(j["__m"].var()) if j.height > 20 else 0.0
+    return float(j.select(pl.cov(col, "__m")).item()) / var if var > 0 else None
+
+
+def _row(d: pl.DataFrame, col: str, market: pl.DataFrame | None) -> dict:
+    return {**stats(d[col]), "beta": _beta(d, col, market) if market is not None else None}
 
 
 @dataclass
 class FactorResult:
-    """daily: universe, frequency, then the engine's daily columns (gross: no trading costs and
-    no borrow; net: after the $1M book's costs and borrow). coverage: universe, average names
-    with the signal per date, first signal date."""
+    """daily: book, universe, frequency, then the engine's daily columns (gross: no trading costs
+    and no borrow; net: after the $1M book's costs and borrow). quintiles: universe, quintile and
+    the same daily columns, rebalanced QUINTILE_FREQUENCY. market: SPY's daily total return.
+    coverage: universe, average names with the signal per date, first signal date."""
 
     signal: str
     daily: pl.DataFrame
+    quintiles: pl.DataFrame
+    market: pl.DataFrame
     coverage: pl.DataFrame
 
-    def _cells(self):
+    def _cells(self, book: str):
         """(universe, frequency, daily frame) from the largest universe down, daily first."""
-        cells = self.daily.sort("date").partition_by(["universe", "frequency"], as_dict=True)
+        cells = self.daily.filter(pl.col("book") == book).sort("date").partition_by(
+            ["universe", "frequency"], as_dict=True)
         for (u, f) in sorted(cells, key=lambda k: (-k[0], FREQUENCIES.index(k[1]))):
             yield u, f, cells[(u, f)]
 
-    def table(self) -> pl.DataFrame:
-        """One row per universe, frequency and cost case with return statistics; turnover and
-        costs on the $1M rows."""
+    def table(self, book: str = "long-short") -> pl.DataFrame:
+        """One row per universe, frequency and cost case: return statistics, drawdowns (depth and
+        durations in trading days) and beta to SPY; turnover and costs a year on the $1M rows."""
         rows = []
-        for u, f, d in self._cells():
+        for u, f, d in self._cells(book):
             years = d.height / YEAR
-            for case, col in (("zero", "gross"), ("$1M", "net")):
-                row = {"universe": u, "frequency": f, "costs": case, **stats(d[col])}
+            for case, col in CASES:
+                row = {"universe": u, "frequency": f, "costs": case, **_row(d, col, self.market)}
                 if case == "$1M":
                     traded = float(d["turnover"].sum())
                     row |= {"turnover_per_year": traded / years,
@@ -86,48 +131,67 @@ class FactorResult:
                 rows.append(row)
         return _ordered(pl.DataFrame(rows))
 
-    def overview(self) -> pl.DataFrame:
-        """The table, one row per universe and frequency: zero-cost and $1M columns side by side."""
-        t = self.table()
-        z = t.filter(pl.col("costs") == "zero").select(
-            "universe", "frequency", pl.col("ann_return").alias("return_zero"), pl.col("sharpe").alias("sharpe_zero"),
-            pl.col("t_stat").alias("t_zero"))
-        c = t.filter(pl.col("costs") == "$1M").select(
-            "universe", "frequency", pl.col("ann_return").alias("return_1m"), pl.col("sharpe").alias("sharpe_1m"),
-            pl.col("t_stat").alias("t_1m"), pl.col("max_drawdown").alias("max_dd_1m"), "turnover_per_year",
-            "trading_cost_per_year", "borrow_per_year", "cost_bps_per_unit")
-        return _ordered(z.join(c, on=["universe", "frequency"]))
-
     def legs(self) -> pl.DataFrame:
-        """Annualized return of each leg without costs (the short leg's is the P&L of being short:
-        negative when the shorted names rose)."""
+        """The long-short book's legs without costs (the short leg's return is the P&L of being
+        short: negative when the shorted names rose)."""
         rows = [{"universe": u, "frequency": f, "long_leg": stats(d["long"])["ann_return"],
                  "short_leg": stats(d["short"])["ann_return"], "long_short": stats(d["gross"])["ann_return"]}
-                for u, f, d in self._cells()]
+                for u, f, d in self._cells("long-short")]
         return _ordered(pl.DataFrame(rows))
 
-    def years(self, costs: str = "zero") -> pl.DataFrame:
-        """Calendar-year long-short returns: one row per year, one column per universe and frequency."""
-        col = {"zero": "gross", "$1M": "net"}[costs]
-        parts = [by_year(d).select("year", pl.col(col).alias(f"top {u} {f}")) for u, f, d in self._cells()]
+    def years(self, costs: str = "zero", book: str = "long-short") -> pl.DataFrame:
+        """Calendar-year returns: one row per year, one column per universe and frequency."""
+        col = dict(CASES)[costs]
+        parts = [by_year(d).select("year", pl.col(col).alias(f"top {u} {f}")) for u, f, d in self._cells(book)]
         out = parts[0]
         for p in parts[1:]:
             out = out.join(p, on="year", how="full", coalesce=True)
         return out.sort("year")
 
-    def growth(self) -> pl.DataFrame:
+    def growth(self, book: str = "long-short") -> pl.DataFrame:
         """date, universe, frequency, zero, $1M: growth of $1 in each cell."""
-        return (self.daily.sort("date").with_columns(
+        return (self.daily.filter(pl.col("book") == book).sort("date").with_columns(
             (1 + pl.col("gross")).cum_prod().over(["universe", "frequency"]).alias("zero"),
             (1 + pl.col("net")).cum_prod().over(["universe", "frequency"]).alias("$1M"))
             .select("date", "universe", "frequency", "zero", "$1M"))
 
+    def spy(self) -> pl.DataFrame:
+        """SPY over the same days, with the same statistics (beta 1 by construction)."""
+        days = self.daily.select("date").unique()
+        m = self.market.join(days, on="date").sort("date")
+        return pl.DataFrame([{"series": "SPY", **_row(m, "ret", self.market)}])
+
+    def quintile_table(self) -> pl.DataFrame:
+        """One row per universe, quintile and cost case, with the table's statistics, plus each
+        quintile's return a year (arithmetic: mean daily x 252) minus the average of the five
+        (`vs_average`): what sorting on the signal adds."""
+        rows = []
+        for (u, k), d in self.quintiles.sort("date").partition_by(["universe", "quintile"], as_dict=True).items():
+            years = d.height / YEAR
+            for case, col in CASES:
+                rows.append({"universe": u, "quintile": k, "costs": case, "mean_return": float(d[col].mean()) * YEAR,
+                             **_row(d, col, self.market),
+                             "turnover_per_year": float(d["turnover"].sum()) / years if case == "$1M" else None})
+        t = pl.DataFrame(rows)
+        t = t.with_columns((pl.col("mean_return") - pl.col("mean_return").mean().over("universe", "costs"))
+                           .alias("vs_average"))
+        return t.sort(pl.col("universe"), "costs", "quintile", descending=[True, True, False]).select(
+            "universe", "quintile", "costs", "vs_average", *[c for c in t.columns if c not in
+                                                              ("universe", "quintile", "costs", "vs_average")])
+
+    def quintile_growth(self) -> pl.DataFrame:
+        """date, universe, quintile, zero: growth of $1 in each quintile without costs."""
+        return (self.quintiles.sort("date").with_columns(
+            (1 + pl.col("gross")).cum_prod().over(["universe", "quintile"]).alias("zero"))
+            .select("date", "universe", "quintile", "zero"))
+
 
 def percent(df: pl.DataFrame) -> pl.DataFrame:
-    """For display: returns, drawdowns and costs a year in percent; ratios, t-stats, turnover
-    (a multiple of capital) and bp as they are; every float to 2 decimals."""
+    """For display: returns, drawdowns and costs a year in percent; ratios, t-stats, beta,
+    turnover (a multiple of capital), bp and days as they are; every float to 2 decimals."""
     def ratio(c: str) -> bool:
-        return c.startswith(("sharpe", "t_")) or any(k in c for k in ("turnover", "bps", "names"))
+        return (c.startswith(("sharpe", "sortino", "calmar", "t_", "beta"))
+                or any(k in c for k in ("turnover", "bps", "names", "days")))
 
     cols = [c for c, t in df.schema.items() if t.is_float() and not ratio(c)]
     return df.with_columns(*[pl.col(c) * 100 for c in cols]).with_columns(cs.float().round(2))
@@ -180,21 +244,41 @@ class FactorStudy:
             freq="1d", rebalance="daily").select("date", "security_id", "ticker", "sector", "issuer_market_cap",
                                                    "rank", self.signal))
 
-    def _run(self, panel: pl.DataFrame, universe: int, frequency: str) -> pl.DataFrame:
+    def _run(self, weights: pl.DataFrame, label: str) -> pl.DataFrame:
         t0 = time.time()
-        w = portfolio(panel, self.signal, universe, frequency, self.config["quantile"])
-        bt = self.engine.run(w, lag=self.config["lag"], costs=CostModel(aum=self.config["aum"]))
-        print(f"top {universe} {frequency}: {w['date'].n_unique():,} rebalances, {time.time() - t0:.0f} s", flush=True)
+        bt = self.engine.run(weights, lag=self.config["lag"], costs=CostModel(aum=self.config["aum"]))
+        print(f"{label}: {weights['date'].n_unique():,} rebalances, {time.time() - t0:.0f} s", flush=True)
         return bt.daily.select(DAILY)
+
+    def _book(self, panel: pl.DataFrame, book: str, u: int, f: str) -> pl.DataFrame:
+        name = f"top{u}_{f}" if book == "long-short" else f"long_top{u}_{f}"
+        q = self.config["quantile"]
+        return self._cached(name, lambda: self._run(portfolio(panel, self.signal, u, f, q, book),
+                                                    f"{book} top {u} {f}"))
 
     def run(self) -> FactorResult:
         panel = self.panel()
-        parts, cover = [], []
+        parts, quint, cover = [], [], []
+        for book in BOOKS:
+            for u in self.config["universes"]:
+                for f in self.config["frequencies"]:
+                    parts.append(self._book(panel, book, u, f).with_columns(
+                        pl.lit(book).alias("book"), pl.lit(u).alias("universe"), pl.lit(f).alias("frequency")))
+        if not math.isclose(self.config["quantile"], 0.2):
+            raise ValueError("quintile books reuse the long-only book as quintile 5: quantile must be 0.2")
         for u in self.config["universes"]:
-            for f in self.config["frequencies"]:
-                d = self._cached(f"top{u}_{f}", lambda u=u, f=f: self._run(panel, u, f))
-                parts.append(d.with_columns(pl.lit(u).alias("universe"), pl.lit(f).alias("frequency")))
+            for k in QUINTILES:
+                if k == 5:
+                    d = self._book(panel, "long-only", u, QUINTILE_FREQUENCY)
+                else:
+                    d = self._cached(f"q{k}_top{u}_{QUINTILE_FREQUENCY}", lambda u=u, k=k: self._run(
+                        quintile_portfolio(panel, self.signal, u, QUINTILE_FREQUENCY, k),
+                        f"quintile {k} top {u} {QUINTILE_FREQUENCY}"))
+                quint.append(d.with_columns(pl.lit(u).alias("universe"), pl.lit(k, pl.Int8).alias("quintile")))
             has = panel.filter(pl.col("rank") <= u, pl.col(self.signal).is_not_null())
             cover.append({"universe": u, "names_per_date": has.group_by("date").len()["len"].mean(),
                           "first_date": has["date"].min()})
-        return FactorResult(self.signal, pl.concat(parts).select("universe", "frequency", *DAILY), pl.DataFrame(cover))
+        market = self._cached("spy", lambda: self.engine.market(self.config["start"], self.through)
+                              .select("date", "ret"))
+        return FactorResult(self.signal, pl.concat(parts).select("book", "universe", "frequency", *DAILY),
+                            pl.concat(quint).select("universe", "quintile", *DAILY), market, pl.DataFrame(cover))
