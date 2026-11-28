@@ -39,6 +39,12 @@ def _day(d: Any) -> date | None:
     return date.fromisoformat(str(d)[:10])
 
 
+def _dated(df: pl.DataFrame, after: date, through: date) -> pl.DataFrame:
+    """The rows of `df` (sorted by date) with after < date <= through."""
+    a = df["date"].search_sorted(after, side="right")
+    return df.slice(a, df["date"].search_sorted(through, side="right") - a)
+
+
 @dataclass
 class Backtest:
     """Result of Engine.run. daily: date, gross, net, long, short, borrow, cost, turnover,
@@ -222,21 +228,25 @@ class Engine:
         # Borrow rates for short positions.
         shorts = w.filter(pl.col("weight") < 0).select("security_id", "date").unique()
         borrow = self._borrow(shorts, costs)
-        rets = r.select("security_id", "date", "ret", "delisted")
+        # Sorted by date and sliced per period below: joining the whole history on every
+        # rebalance dominated daily-rebalanced runs.
+        rets = r.select("security_id", "date", "ret", "delisted").sort("date")
         aux = r.select("security_id", "date", "half_spread", "vol", "adv").sort("date")
+        targets = w.partition_by("date", as_dict=True)
+        rates = borrow.partition_by("date", as_dict=True) if borrow is not None else {}
         days_out, trades_out = [], []
         drift = pl.DataFrame(schema={"security_id": pl.String, "drift": pl.Float64, "cash": pl.Boolean})
         nav = 1.0
         for k, ex in enumerate(execs):
             nxt = execs[k + 1] if k + 1 < len(execs) else cal[-1]
-            target = w.filter(pl.col("date") == ex).select("security_id", pl.col("weight").alias("target"))
+            target = targets[(ex,)].select("security_id", pl.col("weight").alias("target"))
             # ---- rebalance at ex: from drifted weights to targets
             t = target.join(drift, on="security_id", how="full", coalesce=True).with_columns(
                 pl.col("target").fill_null(0), pl.col("drift").fill_null(0), pl.col("cash").fill_null(False))
             t = t.with_columns((pl.col("target") - pl.col("drift")).alias("trade"))
             t = (t.with_columns(pl.lit(ex).alias("date")).sort("date")
-                 .join_asof(aux, on="date", by="security_id", strategy="backward", tolerance="10d",
-                            check_sortedness=False))
+                 .join_asof(_dated(aux, ex - timedelta(days=11), ex), on="date", by="security_id",
+                            strategy="backward", tolerance="10d", check_sortedness=False))
             free = pl.col("cash") | (pl.col("trade") == 0)
             t = t.with_columns(pl.when(free).then(0.0).otherwise(costs.spread_cost(ex)).alias("__sp"),
                                pl.when(free).then(0.0).otherwise(costs.impact_cost(pl.col("trade"), nav)).alias("__im"))
@@ -248,18 +258,18 @@ class Engine:
                 (pl.col("__sp") * 1e4).alias("spread_bps"), (pl.col("__im") * 1e4).alias("impact_bps"), "adv", "vol"))
             # ---- hold from ex to nxt
             hold = target.filter(pl.col("target") != 0)
-            days = [d for d in cal if ex < d <= nxt]
+            days = cal[bisect.bisect_right(cal, ex):bisect.bisect_right(cal, nxt)]
             if days and hold.height:
                 grid = (hold.join(pl.DataFrame({"date": days}), how="cross")
-                        .join(rets, on=["security_id", "date"], how="left")
+                        .join(_dated(rets, ex, nxt), on=["security_id", "date"], how="left")
                         .with_columns(pl.col("ret").fill_null(0.0), pl.col("delisted").fill_null(False))
                         .sort("security_id", "date"))
                 grid = grid.with_columns((1 + pl.col("ret")).cum_prod().over("security_id").alias("G"))
                 grid = grid.with_columns(pl.col("G").shift(1).over("security_id").fill_null(1.0).alias("G0"),
                                          pl.col("delisted").cum_max().over("security_id").alias("gone"))
                 if borrow is not None:
-                    grid = grid.join(borrow.filter(pl.col("date") == ex).select("security_id", "rate"),
-                                     on="security_id", how="left")
+                    rate = rates.get((ex,), borrow.clear())
+                    grid = grid.join(rate.select("security_id", "rate"), on="security_id", how="left")
                 else:
                     grid = grid.with_columns(pl.lit(None, pl.Float64).alias("rate"))
                 grid = grid.with_columns(
