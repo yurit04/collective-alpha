@@ -235,6 +235,24 @@ def test_filters_and_screens(eng):
 def test_stats():
     s = stats(pl.Series([0.01, -0.005] * 126))
     assert s["ann_vol"] > 0 and s["max_drawdown"] <= 0 and s["sharpe"] > 0
+    # Sortino: mean over the root mean square of the losses (0 for gains), annualized.
+    down = (0.005 ** 2 / 2) ** 0.5
+    assert s["sortino"] == pytest.approx(0.0025 / down * 252 ** 0.5)
+    assert s["calmar"] == pytest.approx(s["ann_return"] / 0.005)
+    assert s["max_dd_days"] == 1 and s["avg_dd_days"] == 1      # every loss is regained the next day
+
+
+def test_drawdown_durations():
+    # Peak, 2 days under, regained; 1 day under, regained; 2 days under and still open at the end.
+    r = pl.Series([0.10, -0.05, -0.05, 0.20, 0.01, -0.01, 0.05, -0.02, -0.01])
+    s = stats(r)
+    nav = (1 + r).cum_prod()
+    assert nav[3] > nav[0]                                     # day 3 regains the first peak
+    assert s["max_dd_days"] == 2 and s["avg_dd_days"] == pytest.approx((2 + 1 + 2) / 3)
+    assert s["max_drawdown"] == pytest.approx(0.95 * 0.95 - 1)
+    flat = stats(pl.Series([0.01] * 10))
+    assert flat["max_dd_days"] == 0 and flat["avg_dd_days"] == 0 and flat["calmar"] is None
+    assert flat["sortino"] is None                             # no losses: no downside deviation
 
 
 def test_data_breaks_are_not_returns():

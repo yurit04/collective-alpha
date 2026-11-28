@@ -17,18 +17,44 @@ def _ann(r: pl.Series) -> float | None:
     return growth ** (DAYS / r.len()) - 1 if growth > 0 else -1.0
 
 
+def _underwater_spells(nav: pl.Series) -> list[int]:
+    """Lengths (in rows) of each run of rows below the running peak; one still open at the end
+    counts with its length so far."""
+    under = (nav < nav.cum_max()).to_list()
+    spells, run = [], 0
+    for u in under:
+        if u:
+            run += 1
+        elif run:
+            spells.append(run)
+            run = 0
+    if run:
+        spells.append(run)
+    return spells
+
+
 def stats(r: pl.Series) -> dict:
-    """Annualized return (geometric), volatility, Sharpe, t-stat, max drawdown."""
+    """Annualized return (geometric), volatility, Sharpe, Sortino (downside deviation below 0),
+    t-stat, max drawdown, Calmar (annualized return / |max drawdown|), and the longest and
+    average drawdown durations: rows from the first below the peak to the last before it is
+    regained (trading days for a daily series)."""
     r = r.drop_nulls()
     n = r.len()
     if n < 2:
-        return {"ann_return": None, "ann_vol": None, "sharpe": None, "t_stat": None, "max_drawdown": None}
+        return {"ann_return": None, "ann_vol": None, "sharpe": None, "sortino": None, "t_stat": None,
+                "max_drawdown": None, "calmar": None, "max_dd_days": None, "avg_dd_days": None}
     mean, sd = float(r.mean()), float(r.std())
+    down = math.sqrt(float((r.clip(upper_bound=0) ** 2).mean()))
     nav = (1 + r).cum_prod()
     dd = float((nav / nav.cum_max() - 1).min())
-    return {"ann_return": _ann(r), "ann_vol": sd * math.sqrt(DAYS),
+    ann = _ann(r)
+    spells = _underwater_spells(nav)
+    return {"ann_return": ann, "ann_vol": sd * math.sqrt(DAYS),
             "sharpe": mean / sd * math.sqrt(DAYS) if sd > 0 else None,
-            "t_stat": mean / sd * math.sqrt(n) if sd > 0 else None, "max_drawdown": dd}
+            "sortino": mean / down * math.sqrt(DAYS) if down > 0 else None,
+            "t_stat": mean / sd * math.sqrt(n) if sd > 0 else None, "max_drawdown": dd,
+            "calmar": ann / -dd if dd < 0 and ann is not None else None,
+            "max_dd_days": max(spells, default=0), "avg_dd_days": sum(spells) / len(spells) if spells else 0.0}
 
 
 def summary(daily: pl.DataFrame, market: pl.DataFrame | None = None, rebalances: int | None = None) -> pl.DataFrame:

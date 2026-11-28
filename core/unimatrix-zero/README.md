@@ -114,7 +114,10 @@ gives a fixed half-spread in bp. `NO_COSTS` turns everything off.
 ## Analytics
 
 `summary()` has one row each for net, gross, long leg and short leg:
-- annualized geometric return, volatility, Sharpe, t-stat and max drawdown;
+- annualized geometric return, volatility, Sharpe, Sortino (downside deviation of returns below
+  0), t-stat, max drawdown and Calmar (annualized return over the max drawdown);
+- drawdown durations: the longest and the average run of trading days below the previous peak
+  (a drawdown still open at the end counts with its length so far);
 - on the net row also: turnover per rebalance and per year, cost drag (gross minus net,
   including borrow), average gross and net exposure, and beta and alpha against SPY.
 

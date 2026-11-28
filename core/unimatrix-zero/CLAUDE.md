@@ -13,7 +13,7 @@ docs/decisions/0008-unimatrix-zero.md.
 | `SpreadFit`, `SPREAD_FIT` | the fitted effective half-spread (adaptation-matrix `adapt calibrate`, decision 0017): `bps(at, adv, vol)` expression, `level(at)`; years outside the fit take the nearest level |
 | `quantile_weights`, `rank_weights`, `top_n_weights`, `cap_weights` | signal panel -> weights (date, security_id, weight, sector, issuer_market_cap) |
 | `daily_returns(bars, links, calendar, delisting)` | the return panel builder |
-| `summary`, `by_year`, `exposures`, `stats` | analytics on a daily frame / weights |
+| `summary`, `by_year`, `exposures`, `stats` | analytics on a daily frame / weights; `stats(r)`: ann_return, ann_vol, sharpe, sortino, t_stat, max_drawdown, calmar, max_dd_days, avg_dd_days |
 
 ## Internals (private)
 
