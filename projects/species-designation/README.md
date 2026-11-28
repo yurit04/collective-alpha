@@ -10,6 +10,8 @@ with the costs of a $1M book.
 - **Long-short:** long the fifth of the universe that the literature expects to win, short the
   fifth it expects to lose. For the earnings yield (the inverse of P/E), that is long the lowest
   P/E against short the highest.
+- **Beta-neutral long-short:** the same two fifths, with the legs resized so that the book
+  carries no market beta.
 - **Long-only:** the winning fifth alone, fully invested, against SPY.
 - **Quintiles:** all five fifths, each held alone, to see whether returns rise from Q1 to Q5.
 
@@ -24,7 +26,11 @@ with the costs of a $1M book.
   every second week). The signal is taken at a close and traded at the next close (lag 1).
 - **Books:** equal weights. Every book drifts between rebalances and trades back to target at
   each one.
-  - *long-short:* +1 long and −1 short (gross 2);
+  - *long-short:* +1 long and −1 short (gross 2, dollar neutral);
+  - *beta-neutral:* the same names and gross, with the long leg at 2·β_short / (β_long + β_short)
+    and the short leg at 2·β_long / (β_long + β_short). A leg's beta is the mean 252-day beta to
+    SPY of its names on the signal date (neural-processor's `beta_12m`, one panel shared by all
+    factors). The realized beta of every book is in its table;
   - *long-only:* the top fifth, weights summing to 1, no borrow;
   - *quintiles:* each fifth alone. They are rebalanced biweekly only, the frequency with the best
     net return in most cells; all three frequencies would mean 45 more backtests per factor.
@@ -72,11 +78,11 @@ with the costs of a $1M book.
 ```bash
 uv run pytest projects/species-designation
 cd projects/species-designation/notebooks
-uv run jupyter nbconvert --to notebook --execute --inplace 01_earnings_yield.ipynb   # ~20 minutes
+uv run jupyter nbconvert --to notebook --execute --inplace 01_earnings_yield.ipynb   # ~30 minutes
 ```
 
 The grid is in `configs/grid.toml`, and the code in `src/species_designation/`
-(`FactorStudy`, `FactorResult`, `rebalance_dates`, `portfolio`, `quintile_portfolio`). Each panel and each run is cached
+(`FactorStudy`, `FactorResult`, `rebalance_dates`, `portfolio`, `beta_neutral`, `quintile_portfolio`). Each panel and each run is cached
 under `_cache/` (git-ignored), keyed by the grid and the last stored session. A re-run after new
 data recomputes; a re-run on the same data reads the cache. `99_summary` reads the twelve
 factors' caches, so run it after the factor notebooks.
@@ -130,6 +136,41 @@ frequency, is in the notebooks.
 - **What $1M pays per dollar traded:** about 6.2 bp in the top 1,000, 4.8 bp in the top 500
   and 4.0 bp in the top 100 (half-spread, 1 bp commission, impact). Borrow adds 0.25-0.4% a
   year. Impact is small at this size; spreads and turnover decide the cost.
+
+### Beta-neutral long-short
+
+The same names as the long-short books, with the legs resized to a zero beta at the same gross
+of 2. The table shows the net return in % a year, rebalanced biweekly with M costs, as
+*dollar-neutral / beta-neutral*:
+
+| Factor | Top 1,000 | Top 500 | Top 100 |
+|---|---|---|---|
+| `earnings_yield` (low P/E) | −1.2 / +0.3 | −1.5 / −0.4 | −7.8 / −5.5 |
+| `book_to_market` (low P/B) | −4.0 / −4.8 | −4.7 / −5.2 | −6.9 / −7.8 |
+| `fcf_yield` | +3.8 / +4.3 | +5.5 / +6.4 | +0.3 / +3.8 |
+| `ebit_to_ev` | −3.3 / −1.3 | −3.9 / −2.0 | −10.5 / −4.5 |
+| `roe` | +1.8 / +3.9 | +1.1 / +2.8 | +0.4 / +2.7 |
+| `accruals` | +0.1 / −0.3 | +1.2 / +1.1 | +3.9 / +4.4 |
+| `asset_growth` | −0.3 / −0.1 | −2.2 / −1.6 | −4.9 / −2.8 |
+| `share_issuance` | +2.9 / +4.6 | +0.9 / +2.6 | −3.0 / −0.9 |
+| `momentum_12_1` | +1.9 / +2.2 | +2.2 / +1.9 | +1.6 / −0.7 |
+| `reversal_1m` | −1.3 / −1.0 | −2.1 / −1.3 | −4.0 / −1.4 |
+| `volatility_3m` (low vol) | −4.7 / +4.2 | −6.5 / +3.4 | −10.1 / +0.2 |
+| `si_pct_float` (from 2018) | −1.1 / +1.4 | −1.2 / +1.3 | −5.5 / +1.4 |
+
+- **The hedge works:** realized betas are within ±0.10 in every cell, against −0.81 to +0.32
+  for the dollar-neutral books.
+- **Beta-neutral beat dollar-neutral in 29 of the 36 factor-universe pairs**, by the most where
+  the dollar-neutral book was short the market:
+  - low volatility turns from −4.7% to +4.2% a year in the top 1,000. The calm-against-volatile
+    anomaly is real once the market is hedged; the dollar-neutral loss was the market's rise.
+  - FCF yield, ROE, share issuance and short interest also improve.
+- **Value stays negative.** Book to market loses 4.8-7.8% a year, and P/E 5.5% in the top 100:
+  its loss was not a market bet.
+- **The best book in the grid:** FCF yield, top 500, beta-neutral. It returns +6.4% a year
+  after costs, with a Sharpe ratio of 0.58 and a t-stat of 2.2. It is the only book with a net
+  t-stat above 2, at every frequency. After 216 long-short backtests that is still within what
+  luck produces.
 
 ### Long-only: the top fifth alone
 

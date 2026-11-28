@@ -12,6 +12,7 @@ from ._grid import (
     QUINTILES,
     FactorResult,
     FactorStudy,
+    beta_neutral,
     load,
     percent,
     portfolio,
@@ -20,5 +21,5 @@ from ._grid import (
 )
 
 __all__ = ["BOOKS", "COLORS", "CONFIG", "FREQUENCIES", "PROJECT", "QUINTILES", "QUINTILE_FREQUENCY", "FactorResult",
-           "FactorStudy", "growth_chart", "load", "percent", "portfolio", "quintile_chart", "quintile_portfolio",
+           "FactorStudy", "beta_neutral", "growth_chart", "load", "percent", "portfolio", "quintile_chart", "quintile_portfolio",
            "rebalance_dates", "sharpe_chart", "style"]

@@ -11,6 +11,7 @@ from species_designation import (
     FREQUENCIES,
     QUINTILES,
     FactorResult,
+    beta_neutral,
     load,
     percent,
     portfolio,
@@ -173,3 +174,36 @@ def test_percent():
     assert cost["trading_cost_per_year"][0] == pytest.approx(round(0.0001 * 252 * 100, 2))
     legs = result().legs()
     assert percent(legs)["short_leg"][0] == pytest.approx(round(legs["short_leg"][0] * 100, 2))
+
+
+def test_beta_neutral_legs():
+    d1, d2 = date(2024, 1, 5), date(2024, 1, 12)
+    w = pl.DataFrame({"date": [d1] * 4 + [d2] * 2, "security_id": ["A", "B", "C", "D", "A", "C"],
+                      "weight": [0.5, 0.5, -0.5, -0.5, 1.0, -1.0]})
+    betas = pl.DataFrame({"date": [d1] * 4, "security_id": ["A", "B", "C", "D"], "beta": [0.4, None, 1.4, 1.6]})
+    out = beta_neutral(w, betas)
+    one = out.filter(pl.col("date") == d1).join(betas, on=["date", "security_id"])
+    # Long leg beta 0.4 (B counts at the leg's mean), short leg 1.5: long 2 * 1.5 / 1.9, short 2 * 0.4 / 1.9.
+    longs, shorts = one.filter(pl.col("weight") > 0), one.filter(pl.col("weight") < 0)
+    assert longs["weight"].sum() == pytest.approx(2 * 1.5 / 1.9)
+    assert shorts["weight"].sum() == pytest.approx(-2 * 0.4 / 1.9)
+    assert one["weight"].abs().sum() == pytest.approx(2)                       # gross unchanged
+    ex_ante = (longs["weight"].sum() * 0.4) + (shorts["weight"] * shorts["beta"]).sum()
+    assert ex_ante == pytest.approx(0, abs=1e-12)
+    assert longs["weight"].n_unique() == 1                                     # equal weights within a leg
+    # A date without betas keeps the dollar-neutral legs.
+    assert out.filter(pl.col("date") == d2)["weight"].to_list() == [1.0, -1.0]
+    assert out.columns == w.columns
+
+
+def test_beta_neutral_book_needs_betas():
+    days = weekdays(date(2024, 1, 1), date(2024, 1, 31))
+    p = panel(days)
+    with pytest.raises(ValueError):
+        portfolio(p, "earnings_yield", 10, "weekly", 0.2, book="beta-neutral")
+    betas = p.select("date", "security_id", (0.5 + pl.col("rank") / 10).alias("beta"))   # big names: higher beta
+    bn = portfolio(p, "earnings_yield", 10, "weekly", 0.2, book="beta-neutral", betas=betas)
+    ls = portfolio(p, "earnings_yield", 10, "weekly", 0.2)
+    assert set(bn["security_id"]) == set(ls["security_id"])                    # same names, other sizes
+    one = bn.filter(pl.col("date") == bn["date"].min()).join(betas, on=["date", "security_id"])
+    assert (one["weight"] * one["beta"]).sum() == pytest.approx(0, abs=1e-12)
