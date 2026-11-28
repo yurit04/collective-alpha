@@ -1,0 +1,25 @@
+# The grid every factor notebook runs: 3 universes x 3 rebalance frequencies, each once
+# without costs and once with the costs of a $1M book (the same run: "gross" vs "net").
+
+start = "2012-01-01"            # EDGAR fundamentals are complete for the large caps from here
+universes = [1000, 500, 100]    # top N by issuer market cap on each signal date (vinculum ranks)
+frequencies = ["daily", "weekly", "biweekly"]
+quantile = 0.2                  # long the top fifth, short the bottom fifth, equal weighted
+lag = 1                         # signal at a close, trade at the next close
+aum = 1_000_000                 # book size for the cost case (square-root impact)
+
+# One notebook each, in this order (notebooks/NN_<signal>.ipynb).
+factors = [
+    "earnings_yield",
+    "book_to_market",
+    "fcf_yield",
+    "ebit_to_ev",
+    "roe",
+    "accruals",
+    "asset_growth",
+    "share_issuance",
+    "momentum_12_1",
+    "reversal_1m",
+    "volatility_3m",
+    "si_pct_float",
+]
