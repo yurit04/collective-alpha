@@ -9,8 +9,10 @@ import typer
 from ocular_implant import (
     check_text,
     count,
+    day_option,
     duration,
     et_time,
+    fail,
     frame_text,
     job_rows,
     json_text,
@@ -36,13 +38,8 @@ def _settings() -> Settings:
             overrides = {"data_root": _state["data_root"]} if _state.get("data_root") else {}
             _state["settings"] = load_settings(**overrides)
         except ConfigError as exc:
-            _fail(str(exc))
+            fail(str(exc))
     return _state["settings"]
-
-
-def _fail(message: str) -> None:
-    typer.secho(message, fg=typer.colors.RED, err=True)
-    raise typer.Exit(1)
 
 
 def _vinculum():
@@ -69,7 +66,7 @@ def build(
     try:
         info = v.build([int(y) for y in years.split(",")] if years else None)
     except FileNotFoundError as exc:
-        _fail(str(exc))
+        fail(str(exc))
     del info                                         # build.json holds it all; status reads it back
     typer.echo("\n".join(table(_status_rows(v.status()), terminal_width())))
 
@@ -137,9 +134,9 @@ def show(
     try:
         mc = v.market_cap(ticker, by="security")
     except FileNotFoundError as exc:
-        _fail(str(exc))
+        fail(str(exc))
     if mc.is_empty():
-        _fail(f"no rows for {ticker}")
+        fail(f"no market cap for {ticker}: not a ticker (as of today) or a security id vinculum knows")
     sid = mc["security_id"][0]
     width = terminal_width()
     month = (mc.with_columns(pl.col("date").dt.strftime("%Y-%m").alias("m")).group_by("m").agg(pl.all().last())
@@ -157,7 +154,7 @@ def show(
 
 @app.command()
 def universe(
-    on: Annotated[str, typer.Argument(help="Date (YYYY-MM-DD).")],
+    on: Annotated[str, typer.Argument(callback=day_option, help="Date (YYYY-MM-DD).")],
     top: Annotated[int | None, typer.Option(help="The N largest companies.")] = None,
     size: Annotated[str | None, typer.Option(help="large, mid, small or micro (comma-separated).")] = None,
     by: Annotated[str, typer.Option(help="market_cap or float_market_cap.")] = "market_cap",
@@ -168,7 +165,7 @@ def universe(
     try:
         u = _vinculum().universe(on, top=top, size=size.split(",") if size else None, by=by)
     except (FileNotFoundError, ValueError) as exc:
-        _fail(str(exc))
+        fail(str(exc))
     typer.echo(f"{u.height:,} companies (ranked on {u['rank_date'][0] if u.height else '-'})")
     shown = u.select("rank", "size", "ticker", "rank_market_cap", "market_cap", "float_fraction", "close")
     typer.echo(frame_text(shown, rows=rows, width=terminal_width(), last=False,
@@ -183,7 +180,7 @@ def service_install() -> None:
     try:
         path = _services.install(_settings())
     except RuntimeError as exc:
-        _fail(str(exc))
+        fail(str(exc))
     s = _settings()
     typer.echo(f"Installed {path} (Tue-Sat {s.build_hour:02d}:{s.build_minute:02d}).")
 

@@ -488,3 +488,19 @@ def test_cli_read_commands_print_plain_tables(tmp_path, monkeypatch):
     assert "DU0000001" not in fills and "DU***0001" in fills                # the account id masked
     assert run.invoke(cli.app, ["reconcile", sheet.sheet_id]).output.startswith(
         "3 names, 0 position mismatches, 0 not fully filled")
+
+
+def test_cli_unknown_sheet_is_a_short_error(tmp_path, monkeypatch):
+    from transwarp_conduit import cli
+    from typer.testing import CliRunner
+
+    c = conduit(tmp_path, sim())
+    monkeypatch.setattr(cli, "_conduit", lambda: c)
+    run = CliRunner()
+    r = run.invoke(cli.app, ["show", "nosuchsheet"])
+    assert r.exit_code == 1 and r.output.strip() == "no order sheet nosuchsheet (none planned yet: `conduit plan`)"
+    sheet = c.plan(targets(AAPL=0.02))
+    for command in (["show", "nosuchsheet"], ["submit", "nosuchsheet", "--yes"]):   # nothing is sent
+        r = run.invoke(cli.app, command)
+        assert r.exit_code == 1 and r.output.strip() == f"no order sheet nosuchsheet; the latest: {sheet.sheet_id}"
+    assert run.invoke(cli.app, ["plan", "--on", "tomorrow"]).exit_code == 2

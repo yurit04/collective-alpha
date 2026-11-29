@@ -16,7 +16,9 @@ import typer
 from ocular_implant import (
     check_text,
     count,
+    day_option,
     et_time,
+    fail,
     frame_text,
     job_rows,
     json_text,
@@ -67,11 +69,6 @@ def main(
     _state["data_root"] = data_root
     setup_logging("massive_subspace_stream", verbose,
                   log_file=lambda: Layout(_settings().data_root).logs_dir / "subspace.log")
-
-
-def _fail(message: str) -> None:
-    typer.secho(message, fg=typer.colors.RED, err=True)
-    raise typer.Exit(1)
 
 
 def _fmt_bytes(n: float | None) -> str:
@@ -228,7 +225,7 @@ def datasets() -> None:
 @backfill_app.command("initial")
 @_one_writer
 def backfill_initial(
-    since: Annotated[str | None, typer.Option(help="First date (default: earliest available, 2003-09-10).")] = None,
+    since: Annotated[str | None, typer.Option(callback=day_option, help="First date (default: earliest available, 2003-09-10).")] = None,
     minute: Annotated[bool, typer.Option(help="Include minute bars (about 100 GB for full history).")] = True,
     rest: Annotated[bool, typer.Option(help="Include REST datasets (reference, fundamentals, news, ...).")] = True,
     workers: Annotated[int | None, typer.Option(help="Parallel downloads.")] = None,
@@ -242,15 +239,15 @@ def backfill_initial(
 @_one_writer
 def backfill_history(
     dataset: Annotated[str, typer.Option(help=f"One of: {', '.join(FLAT_DATASETS)}.")],
-    start: Annotated[str, typer.Option(help="First date, YYYY-MM-DD.")],
-    end: Annotated[str | None, typer.Option(help="Last date (default: today).")] = None,
+    start: Annotated[str, typer.Option(callback=day_option, help="First date, YYYY-MM-DD.")],
+    end: Annotated[str | None, typer.Option(callback=day_option, help="Last date (default: today).")] = None,
     symbols: Annotated[str | None, typer.Option(help="Comma-separated tickers (trades/quotes only).")] = None,
     workers: Annotated[int | None, typer.Option(help="Parallel downloads.")] = None,
     force: Annotated[bool, typer.Option(help="Re-download days that are already stored.")] = False,
 ) -> None:
     """Fill a date range of a flat-file dataset (bars, or on-demand trades/quotes)."""
     if dataset not in FLAT_DATASETS:
-        _fail(f"unknown dataset '{dataset}'; choose from {', '.join(FLAT_DATASETS)}")
+        fail(f"unknown dataset '{dataset}'; choose from {', '.join(FLAT_DATASETS)}")
     if dataset in ("trades", "quotes") and not symbols:
         typer.secho(f"No --symbols given: storing every ticker's {dataset} (several GB per day).",
                     fg=typer.colors.YELLOW)
@@ -278,8 +275,8 @@ def sync() -> None:
 @_one_writer
 def verify(
     dataset: Annotated[str, typer.Option(help=f"One of: {', '.join(FLAT_DATASETS)}.")] = "bars_minute",
-    start: Annotated[str | None, typer.Option()] = None,
-    end: Annotated[str | None, typer.Option()] = None,
+    start: Annotated[str | None, typer.Option(callback=day_option)] = None,
+    end: Annotated[str | None, typer.Option(callback=day_option)] = None,
     repair: Annotated[bool, typer.Option(help="Re-download missing or broken days.")] = False,
 ) -> None:
     """Find days that are missing from the store or whose files are damaged."""
@@ -317,7 +314,7 @@ def stream_run(
                     fg=typer.colors.RED, err=True)
         raise typer.Exit(0 if os.environ.get(_services.SERVICE_ENV) else 1) from None
     except (RuntimeError, PermissionError) as exc:
-        _fail(str(exc))
+        fail(str(exc))
 
 
 @stream_app.command("start")
@@ -333,7 +330,7 @@ def stream_start(
     layout = Layout(s.data_root)
     layout.ensure()
     if read_status(layout)["running"]:
-        _fail("stream is already running (`subspace stream status`)")
+        fail("stream is already running (`subspace stream status`)")
     args = [_services.subspace_executable(), "--data-root", str(layout.root), "stream", "run"]
     for flag, value in (("--channels", channels), ("--symbols", symbols), ("--watch-channels", watch_channels)):
         if value:
@@ -348,7 +345,7 @@ def stream_start(
         if info["running"]:
             typer.secho(f"stream started (pid {info['pid']}); log: {log_path}", fg=typer.colors.GREEN)
             return
-    _fail(f"stream did not start; see {log_path}")
+    fail(f"stream did not start; see {log_path}")
 
 
 @stream_app.command("stop")
@@ -370,7 +367,7 @@ def stream_stop() -> None:
         if not read_status(layout)["running"]:
             typer.echo("stream stopped")
             return
-    _fail(f"stream (pid {info['pid']}) did not stop within 30s")
+    fail(f"stream (pid {info['pid']}) did not stop within 30s")
 
 
 @stream_app.command("status")
@@ -410,7 +407,7 @@ def stream_status(as_json: Annotated[bool, typer.Option("--json", help="Machine-
 # ---------------------------------------------------------------------- services
 def _service_names(only: str | None) -> list[str]:
     if only and only not in _services.LABELS:
-        _fail(f"--only must be one of {', '.join(_services.LABELS)}")
+        fail(f"--only must be one of {', '.join(_services.LABELS)}")
     return [only] if only else list(_services.LABELS)
 
 
@@ -485,7 +482,7 @@ def identity_check(
     try:
         master, secs = store.security_master(), store.securities()
     except FileNotFoundError as exc:
-        _fail(str(exc))
+        fail(str(exc))
     layout = store.layout
     bars = store.scan("bars_day").select("ticker", "date").collect()
     report = run_checks(master, secs, bars, pl.read_parquet(layout.identity_file("splits")),
@@ -531,11 +528,11 @@ def identity_show(ticker: Annotated[str, typer.Argument(help="A ticker or securi
     try:
         master = store.security_master()
     except FileNotFoundError as exc:
-        _fail(str(exc))
+        fail(str(exc))
     ticker = ticker.strip().upper()
     ids = master.filter((pl.col("ticker") == ticker) | (pl.col("security_id") == ticker))["security_id"].unique()
     if not ids.len():
-        _fail(f"{ticker}: not in the security master")
+        fail(f"{ticker}: not in the security master")
     rows = master.filter(pl.col("security_id").is_in(ids.to_list())).sort("security_id", "valid_from").select(
         "security_id", "ticker", "valid_from", "valid_to", "name", "type", "cik", "method", "linked_by")
     _show(rows, None, 50, last=False)
@@ -554,8 +551,8 @@ def _show(df, csv: Path | None, rows: int, last: bool = True) -> None:
 @query_app.command("bars")
 def query_bars(
     tickers: Annotated[str, typer.Argument(help="Comma-separated tickers.")],
-    start: Annotated[str | None, typer.Option()] = None,
-    end: Annotated[str | None, typer.Option()] = None,
+    start: Annotated[str | None, typer.Option(callback=day_option)] = None,
+    end: Annotated[str | None, typer.Option(callback=day_option)] = None,
     freq: Annotated[str, typer.Option(help="1d or 1min.")] = "1d",
     adjust: Annotated[str | None, typer.Option(help="splits or all.")] = None,
     session: Annotated[str, typer.Option(help="all, regular, or extended (minute bars).")] = "all",
@@ -570,7 +567,7 @@ def query_bars(
     try:
         df = store.bars(tickers, start, end, freq=freq, adjust=adjust, session=session, by=by)
     except (FileNotFoundError, ValueError) as exc:
-        _fail(str(exc))
+        fail(str(exc))
     _show(df, csv, rows)
 
 
@@ -578,8 +575,8 @@ def query_bars(
 def query_dataset(
     name: Annotated[str, typer.Argument(help=f"One of: {', '.join(REST_DATASETS)}.")],
     symbols: Annotated[str | None, typer.Option()] = None,
-    start: Annotated[str | None, typer.Option()] = None,
-    end: Annotated[str | None, typer.Option()] = None,
+    start: Annotated[str | None, typer.Option(callback=day_option)] = None,
+    end: Annotated[str | None, typer.Option(callback=day_option)] = None,
     csv: Annotated[Path | None, typer.Option()] = None,
     rows: Annotated[int, typer.Option()] = 20,
 ) -> None:
@@ -589,7 +586,7 @@ def query_dataset(
     try:
         df = Store(settings=_settings()).dataset(name, symbols, start, end)
     except (FileNotFoundError, ValueError) as exc:
-        _fail(str(exc))
+        fail(str(exc))
     _show(df, csv, rows)
 
 

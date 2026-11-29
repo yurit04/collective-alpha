@@ -7,7 +7,9 @@ from typing import Annotated
 import typer
 from ocular_implant import (
     count,
+    day_option,
     et_time,
+    fail,
     frame_text,
     json_text,
     setup_logging,
@@ -57,16 +59,33 @@ def status(as_json: Annotated[bool, typer.Option("--json")] = False) -> None:
     typer.echo("\n".join(table(rows, terminal_width())))
 
 
+def _freq_option(value: str) -> str:
+    """A Typer check for --freq: a usage error for a bar size `parse_freq` does not take."""
+    from ._clock import parse_freq
+
+    try:
+        parse_freq(value)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    return value
+
+
 @app.command()
-def show(ticker: str, day: Annotated[str, typer.Argument(help="Trading date YYYY-MM-DD.")],
-         freq: Annotated[str, typer.Option(help="Bar size, e.g. 5min, 30min.")] = "30min") -> None:
+def show(ticker: str, day: Annotated[str, typer.Argument(callback=day_option, help="Trading date YYYY-MM-DD.")],
+         freq: Annotated[str, typer.Option(callback=_freq_option, help="Bar size, e.g. 5min, 30min.")] = "30min"
+         ) -> None:
     """One ticker's bars and features for a day."""
     import polars as pl
 
     from ._probe import Nanoprobe
 
-    b = Nanoprobe().bars(ticker, day, freq=freq, fill="grid", prev_close=True,
-                         features=["ret_open", "vwap_dev", "rvol", "or_break"])
+    try:
+        b = Nanoprobe().bars(ticker, day, freq=freq, fill="grid", prev_close=True,
+                             features=["ret_open", "vwap_dev", "rvol", "or_break"])
+    except FileNotFoundError as exc:
+        fail(str(exc))
+    if b.is_empty():
+        fail(f"no bars for {ticker} on {day}: not a trading day, or no minute bars stored for that ticker")
     shown = b.select(pl.col("bar_end").dt.convert_time_zone("America/New_York").dt.strftime("%H:%M").alias("end"),
                      "open", "high", "low", "close", "volume", "stale", "ret_open", "vwap_dev", "rvol", "or_break")
     typer.echo(frame_text(shown, rows=None, width=terminal_width()))

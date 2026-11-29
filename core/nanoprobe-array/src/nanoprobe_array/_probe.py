@@ -90,6 +90,16 @@ class Nanoprobe:
         start = _day(start)
         return _out(clock(self.store.sessions(start, _day(end) or start), freq), backend)
 
+    def _minutes(self, tickers: list[str] | None, start: date, end: date, by: str = "ticker",
+                 include_live: bool = False) -> pl.DataFrame:
+        """Regular-session minute bars; every row needs a security_id, which only the security
+        master gives."""
+        raw = self.store.bars(tickers, start=start, end=end, freq="1min", session="regular", by=by,
+                              include_live=include_live)
+        if "security_id" not in raw.columns:
+            raise FileNotFoundError("intraday bars need the security master. Run: subspace identity build")
+        return raw
+
     def _daily(self, tickers: list[str] | None, start: date, end: date, by: str) -> pl.DataFrame:
         raw = self.store.bars(tickers, start=start - timedelta(days=14), end=end, adjust="all", by=by)
         if raw.height == 0:
@@ -145,8 +155,7 @@ class Nanoprobe:
         names = _check(features) if features is not None else []
         if "vol_ratio" in names and fill != "grid":
             raise ValueError("vol_ratio compares bars across days: use fill='grid'")
-        minutes = self.store.bars(ids, start=start, end=end, freq="1min", session="regular", by=by,
-                                  include_live=include_live)
+        minutes = self._minutes(ids, start, end, by, include_live)
         sessions = self.store.sessions(start, end)
         daily = self._daily(ids, start, end, by) if prev_close or any(FEATURES[x].needs == "prev_close" for x in names) else None
         b = self._prepare(minutes, sessions, n, fill, daily)
@@ -199,7 +208,7 @@ class Nanoprobe:
         history: list[pl.DataFrame] = []
         daily = None
         for d in cal:
-            raw = self.store.bars(None, start=d, end=d, freq="1min", session="regular", include_live=include_live)
+            raw = self._minutes(None, d, d, include_live=include_live)
             if top or size:
                 keep = set(self.universe(d, top=top, size=size)["security_id"].to_list())
                 if ids:
@@ -230,8 +239,7 @@ class Nanoprobe:
         daily = None
         for i in range(0, len(cal), CHUNK_DAYS):
             days_c = cal[i:i + CHUNK_DAYS]
-            raw = self.store.bars(ids, start=days_c[0], end=days_c[-1], freq="1min", session="regular",
-                                  by="security", include_live=include_live)
+            raw = self._minutes(ids, days_c[0], days_c[-1], "security", include_live)
             day_daily = None
             if need_prev:
                 if daily is None or daily.height == 0 or days_c[-1] > daily["date"].max():

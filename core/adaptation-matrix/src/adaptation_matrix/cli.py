@@ -12,6 +12,8 @@ from ocular_implant import (
     add_log_file,
     compact,
     count,
+    day_option,
+    fail,
     frame_text,
     json_text,
     setup_logging,
@@ -33,13 +35,8 @@ def _settings() -> Settings:
             overrides = {"data_root": _state["data_root"]} if _state.get("data_root") else {}
             _state["settings"] = load_settings(**overrides)
         except ConfigError as exc:
-            _fail(str(exc))
+            fail(str(exc))
     return _state["settings"]
-
-
-def _fail(message: str, code: int = 1) -> None:
-    typer.secho(message, fg=typer.colors.RED, err=True)
-    raise typer.Exit(code)
 
 
 def _matrix():
@@ -65,7 +62,7 @@ def _file_log() -> None:
 
 @app.command()
 def plan(
-    end: Annotated[str | None, typer.Option(help="Last day (default yesterday).")] = None,
+    end: Annotated[str | None, typer.Option(callback=day_option, help="Last day (default yesterday).")] = None,
     recent_months: Annotated[int | None, typer.Option(help="Every-day window (default: the setting, 6).")] = None,
     mb_per_s: Annotated[float, typer.Option(help="Download speed for the time estimate.")] = 15.0,
     days: Annotated[bool, typer.Option("--days", help="List every day.")] = False,
@@ -95,10 +92,10 @@ def plan(
 
 @app.command()
 def run(
-    end: Annotated[str | None, typer.Option(help="Last day of the schedule (default yesterday).")] = None,
+    end: Annotated[str | None, typer.Option(callback=day_option, help="Last day of the schedule (default yesterday).")] = None,
     sets: Annotated[str | None, typer.Option(help="Comma-separated sets: recent, sample, event.")] = None,
     limit: Annotated[int | None, typer.Option(help="Measure at most this many new days.")] = None,
-    day: Annotated[list[str] | None, typer.Option("--day", help="Measure exactly these days (repeatable).")] = None,
+    day: Annotated[list[str] | None, typer.Option("--day", callback=day_option, help="Measure exactly these days (repeatable).")] = None,
 ) -> None:
     """Download, measure and keep scheduled days (long: ~15 minutes per recent day). Resumable."""
     _file_log()
@@ -106,7 +103,7 @@ def run(
     try:
         res = m.run(end=end, sets=sets.split(",") if sets else None, limit=limit, days=day)
     except BusyError as exc:
-        _fail(str(exc), 2)
+        fail(str(exc), 2)
     typer.echo(res.line())
     for d, err in res.failed.items():
         typer.secho(f"  {d}: {err}", fg=typer.colors.YELLOW)
@@ -115,18 +112,18 @@ def run(
 
 
 @app.command("measure-stored")
-def measure_stored(day: str) -> None:
+def measure_stored(day: Annotated[str, typer.Argument(callback=day_option, help="Trading date YYYY-MM-DD.")]) -> None:
     """Measure a day whose full trades and quotes are already in the Massive store (no download)."""
     _file_log()
     try:
         rec = _matrix().measure_stored(day)
     except BusyError as exc:
-        _fail(str(exc), 2)
+        fail(str(exc), 2)
     typer.echo(json.dumps(rec, indent=1, default=str))
 
 
 @app.command()
-def calibrate(test_start: Annotated[str | None, typer.Option(help="hold out days from here (default: the last 6 months)")] = None,
+def calibrate(test_start: Annotated[str | None, typer.Option(callback=day_option, help="hold out days from here (default: the last 6 months)")] = None,
               refresh: Annotated[bool, typer.Option(help="rebuild the inputs (Engine.returns per measured day)")] = False
               ) -> None:
     """Fit the cost models on the measured days and print them (decision 0017): the spread formula
@@ -195,12 +192,15 @@ def status(as_json: Annotated[bool, typer.Option("--json", help="Machine-readabl
 
 
 @app.command()
-def show(ticker: str, start: Annotated[str | None, typer.Option()] = None,
-         end: Annotated[str | None, typer.Option()] = None) -> None:
+def show(ticker: str, start: Annotated[str | None, typer.Option(callback=day_option)] = None,
+         end: Annotated[str | None, typer.Option(callback=day_option)] = None) -> None:
     """Daily cost measures of one ticker."""
     cols = ["date", "ticker", "qhs_bps", "eff_bps", "rs_5m_bps", "pi_5m_bps", "eff_lit_bps", "eff_trf_bps",
             "close_vs_mid_bps", "qhs_preclose_bps", "dollar_volume", "outside_share"]
     df = _matrix().daily(ticker, start, end)
+    if df.is_empty():
+        span = f" from {start or 'the first'} to {end or 'the last'} day" if start or end else ""
+        fail(f"no measured days for {ticker}{span} (`adapt status` shows the range measured)")
     shown = df.select([c for c in cols if c in df.columns]).sort("date")
     typer.echo(frame_text(shown, rows=None, width=terminal_width(), money={"dollar_volume"},
                           decimals={c: 2 for c in cols if c.endswith("_bps")}))

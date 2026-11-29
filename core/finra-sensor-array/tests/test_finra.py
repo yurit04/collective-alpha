@@ -206,3 +206,6 @@ def test_show_prints_both_datasets_as_plain_tables(tmp_path, monkeypatch):
     assert lines[2].split()[:5] == ["2025-10-15", "2025-10-24", "AAPL", "NNM", "60"]
     assert lines[-1] == "2 rows; showing the last 1" and "shape:" not in out
     assert sv.startswith(":")                                     # nothing stored: says so
+    none = CliRunner().invoke(cli.app, ["show", "ZZZZ"])           # short interest stored, not for ZZZZ
+    assert none.exit_code == 1 and none.output.splitlines() == [
+        "short interest: none for ZZZZ", "short volume: no short_volume stored yet. Run: sensor backfill short-volume"]

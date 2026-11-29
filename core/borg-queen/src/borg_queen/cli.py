@@ -8,6 +8,7 @@ import typer
 from ocular_implant import (
     check_text,
     count,
+    day_option,
     duration,
     et_time,
     json_text,
@@ -26,7 +27,7 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> N
 
 
 @app.command()
-def build(start: Annotated[str, typer.Option(help="First month of exposures.")] = "2011-01-01",
+def build(start: Annotated[str, typer.Option(callback=day_option, help="First month of exposures.")] = "2011-01-01",
           top: Annotated[int, typer.Option(help="Estimation universe: top N companies.")] = 1000) -> None:
     """Estimate the risk model from `start` and write it under the data root."""
     from ._model import RiskModel, RiskSettings

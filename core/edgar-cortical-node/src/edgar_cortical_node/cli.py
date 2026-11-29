@@ -9,6 +9,7 @@ import typer
 from ocular_implant import (
     count,
     et_time,
+    fail,
     frame_text,
     job_rows,
     json_text,
@@ -34,13 +35,8 @@ def _settings() -> Settings:
             overrides = {"data_root": _state["data_root"]} if _state.get("data_root") else {}
             _state["settings"] = load_settings(**overrides)
         except ConfigError as exc:
-            _fail(str(exc))
+            fail(str(exc))
     return _state["settings"]
-
-
-def _fail(message: str) -> None:
-    typer.secho(message, fg=typer.colors.RED, err=True)
-    raise typer.Exit(1)
 
 
 @app.callback()
@@ -163,15 +159,20 @@ def show(
     from ._store import EdgarStore
 
     store = EdgarStore(settings=_settings())
+    cik = _cik(store, cik)
+    wanted = [i.strip() for i in items.split(",") if i.strip()]
     try:
-        s = store.series([i.strip() for i in items.split(",") if i.strip()], ciks=cik)
+        s = store.series(wanted, ciks=cik)
+        name = store.companies().filter(pl.col("cik") == f"{int(cik):010d}")["name"]
     except (ValueError, FileNotFoundError) as exc:
-        _fail(str(exc))
-    name = store.companies().filter(pl.col("cik") == f"{int(cik):010d}")["name"]
-    typer.echo(name[0] if len(name) else f"CIK {cik}")
+        fail(str(exc))
+    if not len(name):
+        fail(f"no company with CIK {int(cik)} in the EDGAR store")
+    typer.echo(name[0])
     latest = (s.sort("item", "end").group_by("item", maintain_order=True).tail(rows)
               .select("item", "period", "end", "value", "ttm", "filed", "source", "tag"))
-    typer.echo(frame_text(latest, rows=None, width=terminal_width()))
+    typer.echo(frame_text(latest, rows=None, width=terminal_width()) if latest.height
+               else f"nothing filed for {', '.join(wanted)}")
     try:
         prof = store.profiles(cik)
         if prof.height:
@@ -186,6 +187,24 @@ def show(
     sh = store.shares(cik)
     if sh.height:
         typer.echo(f"shares outstanding: {sh['shares'][-1]:,.0f} at {sh['end'][-1]} ({sh['tag'][-1]})")
+
+
+def _cik(store, text: str) -> str:
+    """`text` when it is a CIK (digits); else a short error, naming the company's CIK when the
+    text is one of its tickers (tickers are not identifiers: the command never picks for you)."""
+    import polars as pl
+
+    text = text.strip()
+    if text.isdigit():
+        return text
+    hint = ""
+    try:
+        found = store.profiles().filter(pl.col("tickers").list.contains(text.upper()))
+        hint = "; ".join(f"{r['name']} is CIK {int(r['cik'])} (`cortical show {int(r['cik'])}`)"
+                         for r in found.head(3).iter_rows(named=True))
+    except FileNotFoundError:
+        pass
+    fail(f"{text} is not a CIK (a number such as 320193)" + (f": as a ticker, {hint}" if hint else ""))
 
 
 @service_app.command("install")

@@ -7,7 +7,16 @@ from typing import Annotated
 
 import polars as pl
 import typer
-from ocular_implant import compact, frame_text, json_text, setup_logging, table, terminal_width
+from ocular_implant import (
+    compact,
+    day_option,
+    fail,
+    frame_text,
+    json_text,
+    setup_logging,
+    table,
+    terminal_width,
+)
 
 app = typer.Typer(help="transwarp-conduit: execution through Interactive Brokers (paper first).",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -115,7 +124,7 @@ def status(as_json: Annotated[bool, JSON] = False) -> None:
 
 
 @app.command()
-def contracts(targets: Path, on: Annotated[str | None, typer.Option(help="Rebalance date in the file.")] = None,
+def contracts(targets: Path, on: Annotated[str | None, typer.Option(callback=day_option, help="Rebalance date in the file.")] = None,
               refresh: bool = False) -> None:
     """Map the targets' securities to IB contracts and show the ones that cannot be traded."""
     c = _conduit()
@@ -134,7 +143,7 @@ def contracts(targets: Path, on: Annotated[str | None, typer.Option(help="Rebala
 
 @app.command()
 def plan(targets: Annotated[Path, typer.Argument(help="Parquet or CSV: security_id, weight [, date].")],
-         on: Annotated[str | None, typer.Option(help="Rebalance date in the file (default: the latest).")] = None,
+         on: Annotated[str | None, typer.Option(callback=day_option, help="Rebalance date in the file (default: the latest).")] = None,
          capital: Annotated[float | None, typer.Option(help="Dollars to run (default: settings, else NAV).")] = None,
          drop_blocked: Annotated[bool, typer.Option(help="Drop blocked orders instead of blocking the sheet.")] = False,
          borrow_check: bool = True, refresh_contracts: bool = False,
@@ -152,7 +161,18 @@ def plan(targets: Annotated[Path, typer.Argument(help="Parquet or CSV: security_
 @app.command()
 def show(sheet_id: str, rows: int = 50, as_json: Annotated[bool, JSON] = False) -> None:
     """An order sheet's summary and orders."""
-    _print_sheet(_conduit().sheet(sheet_id), rows, as_json)
+    _print_sheet(_sheet(_conduit(), sheet_id), rows, as_json)
+
+
+def _sheet(c, sheet_id: str):
+    """The order sheet, or a short error naming the latest ones."""
+    try:
+        return c.sheet(sheet_id)
+    except FileNotFoundError:
+        root = c.journal.sheets
+        latest = sorted(p.name for p in root.glob("*") if p.is_dir())[-5:] if root.exists() else []
+        fail(f"no order sheet {sheet_id}" + (f"; the latest: {', '.join(reversed(latest))}" if latest
+                                              else " (none planned yet: `conduit plan`)"))
 
 
 @app.command()
@@ -160,7 +180,7 @@ def submit(sheet_id: str, live: Annotated[bool, typer.Option(help="Allow a live 
            yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation.")] = False) -> None:
     """Send a planned sheet's orders (market-on-close by default) after every check passes."""
     c = _conduit()
-    sheet = c.sheet(sheet_id)
+    sheet = _sheet(c, sheet_id)
     _print_sheet(sheet, 10)
     if not yes:
         kind = "LIVE" if live else "paper"

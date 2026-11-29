@@ -1,10 +1,10 @@
 [project]
 name = "ocular-implant"
 version = "0.1.0"
-description = "How the collective's CLIs print: aligned tables, Polars frames, numbers with units, ET times, readable JSON, one logging setup."
+description = "How the collective's CLIs print: aligned tables, Polars frames, numbers with units, ET times, readable JSON, one logging setup, short errors."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["polars>=1.0"]
+dependencies = ["polars>=1.0", "typer>=0.12"]
 
 [build-system]
 requires = ["hatchling"]

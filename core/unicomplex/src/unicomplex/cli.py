@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Annotated
 
 import typer
-from ocular_implant import json_text, table, terminal_width
+from ocular_implant import fail, json_text, table, terminal_width
 
 from ._checks import collect, render, to_json
 
@@ -18,11 +18,6 @@ app.add_typer(service_app, name="service")
 
 def _names(value: str | None) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()] if value else []
-
-
-def _fail(message: str, code: int = 1) -> None:
-    typer.secho(message, fg=typer.colors.RED, err=True)
-    raise typer.Exit(code)
 
 
 @app.callback()
@@ -63,7 +58,7 @@ def run(
         res = runner.run(_names(only), _names(skip), force=force, dry_run=dry_run, echo=typer.echo, quiet=quiet,
                          scheduled=scheduled)
     except ValueError as exc:
-        _fail(str(exc), 2)
+        fail(str(exc), 2)
     if res.status == "dry-run":
         from ._runner import render_dry_run
 
@@ -135,7 +130,7 @@ def service_install(
     try:
         _, removed = _services.install(s, replace=replace)
     except RuntimeError as exc:
-        _fail(str(exc))
+        fail(str(exc))
     typer.secho("installed the nightly job"
                 + (f", after removing the old schedules: {', '.join(removed)}" if removed else ""),
                 fg=typer.colors.GREEN)

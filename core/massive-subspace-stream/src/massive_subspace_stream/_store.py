@@ -248,8 +248,8 @@ class Store:
         else:
             raise ValueError("freq must be '1d' or '1min'")
 
-        if lf is None:
-            return self._out(self._empty_bars().lazy(), backend, lazy)
+        if lf is None:      # nothing stored for the span: same pipeline, so the same columns
+            lf = self._empty_bars().lazy()
         lf = self._filter(lf, tickers, start_d, end_d)
         if freq not in ("1d", "day", "D"):
             lf = filter_session(lf, session, start_d, end_d)

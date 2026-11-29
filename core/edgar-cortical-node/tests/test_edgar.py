@@ -385,6 +385,10 @@ def test_cli_show_status_and_service_plist(loaded, settings, monkeypatch):
     out = runner.invoke(app, ["show", "1111", "--items", "revenue"])
     assert out.exit_code == 0, out.output
     assert "ACME CORP" in out.output and "shares outstanding: 1,020,000" in out.output
+    bad = runner.invoke(app, ["show", "9999"])
+    assert bad.exit_code == 1 and bad.output.strip() == "no company with CIK 9999 in the EDGAR store"
+    ticker = runner.invoke(app, ["show", "acme"])
+    assert ticker.exit_code == 1 and ticker.output.strip() == "acme is not a CIK (a number such as 320193)"
     st = runner.invoke(app, ["status"])
     assert st.exit_code == 0 and "companies       3 (" in st.output
     assert '"companies": 3' in runner.invoke(app, ["status", "--json"]).output
@@ -544,6 +548,12 @@ def test_profiles_bulk_and_refresh(settings):
     fake.subs["0000001111"]["name"] = "ACME HOLDINGS INC"
     assert ing.refresh_profiles(["0000001111"]) == []
     assert store.profiles(1111)["name"][0] == "ACME HOLDINGS INC"
+    from edgar_cortical_node.cli import app
+    from typer.testing import CliRunner
+
+    r = CliRunner().invoke(app, ["show", "acme"], env={"EDGAR_DATA_ROOT": str(settings.data_root)})
+    assert r.exit_code == 1 and r.output.strip() == ("acme is not a CIK (a number such as 320193): as a "
+                                                     "ticker, ACME HOLDINGS INC is CIK 1111 (`cortical show 1111`)")
 
 
 def test_new_items_and_fallback_tags():

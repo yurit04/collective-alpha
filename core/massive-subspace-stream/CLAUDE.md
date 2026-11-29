@@ -59,6 +59,8 @@ cli.py          `subspace` (typer)
 
 Invariants:
 - A partition is marked in the catalog only after its file is safely renamed into place.
+- An empty read has the columns a full one has (a span with no files goes through the same
+  pipeline: security_id, factors, `columns=`).
 - Reading creates nothing: `Store` opens the catalog with `create=False` (a missing catalog reads
   as empty), so `collective status` on a machine without data leaves no folders behind. Only
   `Ingestor`, the stream and `subspace init/status` create the root.

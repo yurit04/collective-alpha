@@ -251,6 +251,10 @@ def test_bars_by_security_spans_renames(store):
     # by ticker: a reused symbol returns both securities, told apart by security_id.
     old = store.bars("OLD", start="2020-01-01", end="2020-12-31")
     assert set(old["security_id"]) == {"F1", "F2"}
+    # a span with nothing stored has the same columns (no files to read: a separate path)
+    for freq, start in (("1d", "1999-01-04"), ("1min", "2020-01-04")):
+        empty = store.bars("OLD", start=start, end=start, freq=freq)
+        assert empty.is_empty() and empty.columns == old.columns, freq
 
 
 def test_adjustment_follows_the_security(store):

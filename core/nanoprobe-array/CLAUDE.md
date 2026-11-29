@@ -50,5 +50,7 @@ Invariants:
 - Carry-forward is within the day only; prices before a security's first print are null.
 - The official close (auction) lives in `auctions`/summaries only, never in an intraday bar frame.
 - Whole-market reads go one day at a time (`days`); `bars` refuses tickers=None.
+- Every read needs the security master (`security_id`); without one, `_minutes` raises
+  FileNotFoundError naming `subspace identity build`.
 - Read-only on the Massive store; everything under this package's root is derived, `build` may
   overwrite it. Build workers are spawned, not forked (forked polars can deadlock).

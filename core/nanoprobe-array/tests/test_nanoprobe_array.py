@@ -301,3 +301,28 @@ def test_build_and_summaries(tmp_path):
     st = p.status()
     assert st["last_date"] == DAYS[-1].isoformat() and st["behind"] is False
     assert p.build(workers=1)["years"] == []                        # nothing new: nothing rebuilt
+
+
+def test_cli_show_says_why_a_day_has_no_bars(tmp_path, monkeypatch):
+    from nanoprobe_array import _probe, cli
+    from typer.testing import CliRunner
+
+    monkeypatch.setattr(_probe, "Nanoprobe", lambda: Nanoprobe(root=tmp_path, store=FakeStore()))
+    run = CliRunner()
+    ok = run.invoke(cli.app, ["show", "A", DAYS[1].isoformat()])
+    assert ok.exit_code == 0 and ok.output.splitlines()[0].split()[:2] == ["end", "open"]
+    for ticker, day in (("A", "2024-11-30"), ("ZZZZ", DAYS[1].isoformat())):     # a Saturday; no such ticker
+        r = run.invoke(cli.app, ["show", ticker, day])
+        assert r.exit_code == 1 and r.output.startswith(f"no bars for {ticker} on {day}: not a trading day")
+    assert run.invoke(cli.app, ["show", "A", "11/27/2024"]).exit_code == 2
+    bad = run.invoke(cli.app, ["show", "A", DAYS[1].isoformat(), "--freq", "7 apples"])
+    assert bad.exit_code == 2 and "Invalid value for '--freq'" in bad.output
+
+
+def test_bars_without_a_security_master_say_what_to_run(tmp_path):
+    class NoMaster(FakeStore):
+        def bars(self, *a, **k):
+            return super().bars(*a, **k).drop("security_id")
+
+    with pytest.raises(FileNotFoundError, match="subspace identity build"):
+        Nanoprobe(root=tmp_path, store=NoMaster()).bars("A", DAYS[0])

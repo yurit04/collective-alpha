@@ -43,7 +43,7 @@ out; `uv run python tools/check_architecture.py --graph` prints the full graph.<
 
 | Package | CLI | What it does |
 |---|---|---|
-| [`ocular-implant`](core/ocular-implant/README.md) | | How the CLIs print: aligned tables, frames with numbers in units (14.5B, $3.91T), times in ET, readable `--json`, one logging setup |
+| [`ocular-implant`](core/ocular-implant/README.md) | | How the CLIs print: aligned tables, frames with numbers in units (14.5B, $3.91T), times in ET, readable `--json`, one logging setup, short errors instead of tracebacks |
 | [`massive-subspace-stream`](core/massive-subspace-stream/README.md) | `subspace` | [Massive](https://massive.com) equity data: backfill, live stream, pandas/polars queries, security master |
 | [`edgar-cortical-node`](core/edgar-cortical-node/README.md) | `cortical` | SEC EDGAR company facts: point-in-time fundamentals and share counts by CIK |
 | [`finra-sensor-array`](core/finra-sensor-array/README.md) | `sensor` | FINRA short interest (from 2017) and daily short sale volume (from 2009) |

@@ -8,6 +8,8 @@ from typing import Annotated
 import typer
 from ocular_implant import (
     count,
+    day_option,
+    fail,
     frame_text,
     job_rows,
     json_text,
@@ -35,13 +37,8 @@ def _settings() -> Settings:
             overrides = {"data_root": _state["data_root"]} if _state.get("data_root") else {}
             _state["settings"] = load_settings(**overrides)
         except ConfigError as exc:
-            _fail(str(exc))
+            fail(str(exc))
     return _state["settings"]
-
-
-def _fail(message: str) -> None:
-    typer.secho(message, fg=typer.colors.RED, err=True)
-    raise typer.Exit(1)
 
 
 @app.callback()
@@ -72,8 +69,8 @@ def _report(results) -> None:
 
 @backfill_app.command("short-interest")
 def backfill_short_interest(
-    start: Annotated[str | None, typer.Option(help="First date (default 2017-12-01).")] = None,
-    end: Annotated[str | None, typer.Option(help="Last date (default today).")] = None,
+    start: Annotated[str | None, typer.Option(callback=day_option, help="First date (default 2017-12-01).")] = None,
+    end: Annotated[str | None, typer.Option(callback=day_option, help="Last date (default today).")] = None,
 ) -> None:
     """Short interest for every settlement date (about 2,300 small requests for full history)."""
     _report([_ingestor().short_interest(start, end)])
@@ -81,8 +78,8 @@ def backfill_short_interest(
 
 @backfill_app.command("short-volume")
 def backfill_short_volume(
-    start: Annotated[str | None, typer.Option(help="First date (default 2009-08-03).")] = None,
-    end: Annotated[str | None, typer.Option(help="Last date (default today).")] = None,
+    start: Annotated[str | None, typer.Option(callback=day_option, help="First date (default 2009-08-03).")] = None,
+    end: Annotated[str | None, typer.Option(callback=day_option, help="Last date (default today).")] = None,
 ) -> None:
     """Daily short sale volume (full history: about 9,000 files, 2-3 GB downloaded)."""
     _report([_ingestor().short_volume(start, end)])
@@ -123,7 +120,7 @@ def show(
     from ._store import FinraStore
 
     store = FinraStore(settings=_settings())
-    parts = []
+    parts, found, missing = [], 0, False
     for name, cols in (("short interest", ["settlement_date", "published_date", "symbol", "market",
                                            "short_interest", "avg_daily_volume", "days_to_cover"]),
                        ("short volume", ["date", "symbol", "short_volume", "total_volume", "markets"])):
@@ -131,8 +128,14 @@ def show(
             df = getattr(store, name.replace(" ", "_"))(ticker).select(cols)
         except FileNotFoundError as exc:
             parts.append(f"{name}: {exc}")
+            missing = True
             continue
-        parts.append(f"{name}:\n{frame_text(df, rows=rows, width=terminal_width())}")
+        found += df.height
+        parts.append(f"{name}:\n{frame_text(df, rows=rows, width=terminal_width())}" if df.height
+                     else f"{name}: none for {ticker}")
+    if not found:           # a dataset not downloaded says so; else the symbol is the problem
+        fail("\n".join(parts) if missing else
+             f"no short interest or short volume for {ticker} (a FINRA symbol or a ticker such as BRK.B)")
     typer.echo("\n\n".join(parts))
 
 

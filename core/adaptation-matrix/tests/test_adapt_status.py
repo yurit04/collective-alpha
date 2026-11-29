@@ -39,3 +39,14 @@ def test_calibration_report_in_words_and_tables():
     assert lines[i + 2].split() == ["<1M", "183,423", "86.27", "1.18"]               # bps and ratios: 2 decimals
     assert any(line.startswith("time of day  ") and "1 3.71, 390 0.60" in line for line in lines)
     assert lines[-1].startswith("SPREAD_FIT   unimatrix_zero.SPREAD_FIT ")
+
+
+def test_show_on_an_empty_store_and_a_bad_date(tmp_path, monkeypatch):
+    monkeypatch.delenv("COLLECTIVE_CONFIG", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ADAPTATION_DATA_ROOT", str(tmp_path / "a"))
+    r = CliRunner().invoke(cli.app, ["show", "AAPL", "--start", "2026-01-02"])
+    assert r.exit_code == 1 and r.output.strip() == (
+        "no measured days for AAPL from 2026-01-02 to the last day (`adapt status` shows the range measured)")
+    bad = CliRunner().invoke(cli.app, ["show", "AAPL", "--end", "2026-13-01"])
+    assert bad.exit_code == 2 and "'2026-13-01' is not a date: use YYYY-MM-DD" in bad.output

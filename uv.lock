@@ -1997,10 +1997,14 @@ version = "0.1.0"
 source = { editable = "core/ocular-implant" }
 dependencies = [
     { name = "polars" },
+    { name = "typer" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "polars", specifier = ">=1.0" }]
+requires-dist = [
+    { name = "polars", specifier = ">=1.0" },
+    { name = "typer", specifier = ">=0.12" },
+]
 
 [[package]]
 name = "orjson"
