@@ -155,3 +155,16 @@ def test_table_keeps_no_break_spaces_together_and_prints_them_as_spaces():
     pieces = [x.strip(" ,") for line in lines[1:] for x in line[len("levels  "):].split(", ")]
     assert len(pieces) == 24 and all(len(x) == 9 and x[4] == " " for x in pieces)    # "2003 3.00"
     assert table([("k", "v"), ("a", "x\xa0y")]) == ["k  v", "a  x y"]            # no width: spaces too
+
+
+def test_setup_logging_calls_a_log_file_function_only_when_it_sets_up(tmp_path):
+    calls = []
+
+    def path():
+        calls.append(1)
+        return tmp_path / "f.log"
+
+    log = setup_logging("ocular_test_lazy", log_file=path)
+    setup_logging("ocular_test_lazy", verbose=True, log_file=path)
+    assert calls == [1] and len(log.handlers) == 2 and log.level == logging.DEBUG
+    assert len(setup_logging("ocular_test_none", log_file=lambda: None).handlers) == 1

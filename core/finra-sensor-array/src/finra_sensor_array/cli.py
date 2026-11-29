@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-import logging
-import sys
 from pathlib import Path
 from typing import Annotated
 
 import typer
-from ocular_implant import count, frame_text, job_rows, json_text, size, table, terminal_width
+from ocular_implant import (
+    count,
+    frame_text,
+    job_rows,
+    json_text,
+    setup_logging,
+    size,
+    table,
+    terminal_width,
+)
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import Layout
@@ -44,20 +51,7 @@ def main(
 ) -> None:
     _state.clear()   # one process can run several commands (tests): settings are per command
     _state["data_root"] = data_root
-    root = logging.getLogger("finra_sensor_array")
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    if not root.handlers:
-        h = logging.StreamHandler(sys.stderr)
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%H:%M:%S"))
-        root.addHandler(h)
-        try:
-            layout = Layout(_settings().data_root)
-            layout.logs_dir.mkdir(parents=True, exist_ok=True)
-            fh = logging.FileHandler(layout.logs_dir / "sensor.log")
-            fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
-            root.addHandler(fh)
-        except OSError:
-            pass
+    setup_logging("finra_sensor_array", verbose, log_file=lambda: Layout(_settings().data_root).logs_dir / "sensor.log")
 
 
 def _ingestor():

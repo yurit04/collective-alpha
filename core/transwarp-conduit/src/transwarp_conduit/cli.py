@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import logging
-import sys
 from pathlib import Path
 from typing import Annotated
 
 import polars as pl
 import typer
-from ocular_implant import compact, frame_text, json_text, table, terminal_width
+from ocular_implant import compact, frame_text, json_text, setup_logging, table, terminal_width
 
 app = typer.Typer(help="transwarp-conduit: execution through Interactive Brokers (paper first).",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -21,12 +19,7 @@ SHOW = ["ticker", "action", "trade_shares", "price", "trade_value", "post_weight
 def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
          port: Annotated[int | None, typer.Option(help="IB Gateway/TWS port (paper 4002/7497, live 4001/7496).")] = None
          ) -> None:
-    root = logging.getLogger("transwarp_conduit")
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    if not root.handlers:
-        h = logging.StreamHandler(sys.stderr)
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%H:%M:%S"))
-        root.addHandler(h)
+    setup_logging("transwarp_conduit", verbose)
     _state.clear()
     _state["port"] = port
 

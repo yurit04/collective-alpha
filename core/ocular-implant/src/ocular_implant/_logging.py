@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -25,10 +26,13 @@ class _Console(logging.Formatter):
 FILE_FORMAT = "%(asctime)s %(levelname)-7s %(name)s %(message)s"
 
 
-def setup_logging(name: str, verbose: bool = False, log_file: Path | str | None = None) -> logging.Logger:
+def setup_logging(name: str, verbose: bool = False,
+                  log_file: Path | str | Callable[[], Path | str | None] | None = None) -> logging.Logger:
     """Log `name` (a package's top logger) to stderr, at DEBUG with `verbose`, else INFO; and to
-    `log_file` in full (date, level, logger) when given. A file that cannot be opened is
-    skipped. Called again (a second CLI callback in one process) it only sets the level."""
+    `log_file` in full (date, level, logger) when given. `log_file` may be a function, called
+    only when the handlers are set up (finding the path may read settings). A file that cannot
+    be opened is skipped. Called again (a second CLI callback in one process) it only sets the
+    level."""
     logger = logging.getLogger(name)
     logger.setLevel(logging.DEBUG if verbose else logging.INFO)
     if logger.handlers:
@@ -36,8 +40,9 @@ def setup_logging(name: str, verbose: bool = False, log_file: Path | str | None 
     console = logging.StreamHandler(sys.stderr)
     console.setFormatter(_Console())
     logger.addHandler(console)
-    if log_file is not None:
-        add_log_file(logger, log_file)
+    path = log_file() if callable(log_file) else log_file
+    if path is not None:
+        add_log_file(logger, path)
     return logger
 
 

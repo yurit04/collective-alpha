@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +14,7 @@ from ocular_implant import (
     frame_text,
     job_rows,
     json_text,
+    setup_logging,
     size,
     table,
     terminal_width,
@@ -56,21 +55,9 @@ def main(
     data_root: Annotated[Path | None, typer.Option(help="Override the data root (default ~/market_data/vinculum).")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
+    _state.clear()   # one process can run several commands (tests): settings are per command
     _state["data_root"] = data_root
-    root = logging.getLogger("vinculum")
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    if not root.handlers:
-        h = logging.StreamHandler(sys.stderr)
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%H:%M:%S"))
-        root.addHandler(h)
-        try:
-            layout = Layout(_settings().data_root)
-            layout.logs_dir.mkdir(parents=True, exist_ok=True)
-            fh = logging.FileHandler(layout.logs_dir / "vinculum.log")
-            fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
-            root.addHandler(fh)
-        except OSError:
-            pass
+    setup_logging("vinculum", verbose, log_file=lambda: Layout(_settings().data_root).logs_dir / "vinculum.log")
 
 
 @app.command()

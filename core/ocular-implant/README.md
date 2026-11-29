@@ -44,7 +44,7 @@ date        ticker  shares   close      volume  primary
 | `yes_no(x)`, `duration(seconds)` | `yes`/`no`; `45s`, `12m`, `1h05m` |
 | `et_time(value)` | a timestamp (aware datetime, ISO with offset, HTTP date; a naive datetime counts as UTC) as `2026-11-28 08:56` ET |
 | `json_text(value)` | JSON indented by 2, short lists of plain values on one line; dates as text |
-| `setup_logging(name, verbose=False, log_file=None)` | the package logger to stderr (`08:41:55 message`, `08:41:55 WARNING message`) and, in full, to `log_file` |
+| `setup_logging(name, verbose=False, log_file=None)` | the package logger to stderr (`08:41:55 message`, `08:41:55 WARNING message`) and, in full, to `log_file` (a path, or a function returning one, called only on the first setup); every CLI uses it |
 | `job_state(printed)`, `job_schedule(plist_path)`, `job_rows(label, info, missing)` | a launchd job for `service status`: state, pid and last exit code from `launchctl print`; schedule, restart and log from its plist; the labelled rows (`installed`, `loaded`, `state`, `schedule`, `log`) |
 
 `frame_text` rules: whole numbers with separators (but `id` and `*_id` columns plain: con_id

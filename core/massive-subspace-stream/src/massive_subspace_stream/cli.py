@@ -7,7 +7,6 @@ import logging
 import os
 import signal
 import subprocess
-import sys
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -21,6 +20,7 @@ from ocular_implant import (
     frame_text,
     job_rows,
     json_text,
+    setup_logging,
     table,
     terminal_width,
     yes_no,
@@ -58,24 +58,6 @@ def _settings() -> Settings:
     return _state["settings"]
 
 
-def _setup_logging(verbose: bool) -> None:
-    root = logging.getLogger("massive_subspace_stream")
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    if root.handlers:
-        return
-    console = logging.StreamHandler(sys.stderr)
-    console.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%H:%M:%S"))
-    root.addHandler(console)
-    try:
-        layout = Layout(_settings().data_root)
-        layout.logs_dir.mkdir(parents=True, exist_ok=True)
-        file_handler = logging.FileHandler(layout.logs_dir / "subspace.log")
-        file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
-        root.addHandler(file_handler)
-    except OSError:
-        pass
-
-
 @app.callback()
 def main(
     data_root: Annotated[Path | None, typer.Option(help="Override the data root (default ~/market_data/massive).")] = None,
@@ -83,7 +65,8 @@ def main(
 ) -> None:
     _state.clear()   # one process can run several commands (tests): settings are per command
     _state["data_root"] = data_root
-    _setup_logging(verbose)
+    setup_logging("massive_subspace_stream", verbose,
+                  log_file=lambda: Layout(_settings().data_root).logs_dir / "subspace.log")
 
 
 def _fail(message: str) -> None:

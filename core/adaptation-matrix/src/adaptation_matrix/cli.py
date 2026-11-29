@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import json
-import logging
-import sys
 from pathlib import Path
 from typing import Annotated
 
 import polars as pl
 import typer
-from ocular_implant import compact, count, frame_text, json_text, table, terminal_width
+from ocular_implant import (
+    add_log_file,
+    compact,
+    count,
+    frame_text,
+    json_text,
+    setup_logging,
+    table,
+    terminal_width,
+)
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import BusyError, Layout
@@ -48,20 +55,12 @@ def main(
 ) -> None:
     _state.clear()   # one process can run several commands (tests): settings are per command
     _state["data_root"] = data_root
-    root = logging.getLogger("adaptation_matrix")
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    if not root.handlers:
-        h = logging.StreamHandler(sys.stderr)
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%H:%M:%S"))
-        root.addHandler(h)
+    setup_logging("adaptation_matrix", verbose)
 
 
 def _file_log() -> None:
-    layout = Layout(_settings().data_root)
-    layout.logs_dir.mkdir(parents=True, exist_ok=True)
-    fh = logging.FileHandler(layout.logs_dir / "adapt.log")
-    fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
-    logging.getLogger("adaptation_matrix").addHandler(fh)
+    """The long jobs (run, measure-stored) also log in full to _logs/adapt.log."""
+    add_log_file("adaptation_matrix", Layout(_settings().data_root).logs_dir / "adapt.log")
 
 
 @app.command()

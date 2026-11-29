@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-import logging
-import sys
 from typing import Annotated
 
 import typer
-from ocular_implant import check_text, count, duration, et_time, json_text, table, terminal_width
+from ocular_implant import (
+    check_text,
+    count,
+    duration,
+    et_time,
+    json_text,
+    setup_logging,
+    table,
+    terminal_width,
+)
 
 app = typer.Typer(help="borg-queen: factor risk model (and, later, portfolio construction).",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -15,12 +22,7 @@ app = typer.Typer(help="borg-queen: factor risk model (and, later, portfolio con
 
 @app.callback()
 def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
-    root = logging.getLogger("borg_queen")
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    if not root.handlers:
-        h = logging.StreamHandler(sys.stderr)
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%H:%M:%S"))
-        root.addHandler(h)
+    setup_logging("borg_queen", verbose)
 
 
 @app.command()

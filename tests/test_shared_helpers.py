@@ -48,3 +48,16 @@ def test_day_copies_agree(module):
     for given, want in CASES:
         got = f(given)
         assert got == want and type(got) is type(want), (module, given, got)
+
+
+def test_clis_log_through_ocular_implant():
+    """Every CLI sets up its logging with ocular_implant.setup_logging (short terminal lines,
+    full log files); none builds its own handlers or formats (decision 0019)."""
+    own = []
+    for f in sorted(ROOT.glob("core/*/src/*/cli.py")):
+        text = f.read_text()
+        if any(h in text for h in ("logging.StreamHandler", "logging.FileHandler", "logging.Formatter")):
+            own.append(str(f.relative_to(ROOT)))
+        elif "setup_logging(" not in text and "logging" in text:
+            own.append(f"{f.relative_to(ROOT)} (no setup_logging)")
+    assert not own, own

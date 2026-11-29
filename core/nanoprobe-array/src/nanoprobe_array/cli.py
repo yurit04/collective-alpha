@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-import logging
-import sys
 from typing import Annotated
 
 import typer
-from ocular_implant import count, et_time, frame_text, json_text, table, terminal_width
+from ocular_implant import (
+    count,
+    et_time,
+    frame_text,
+    json_text,
+    setup_logging,
+    table,
+    terminal_width,
+)
 
 app = typer.Typer(help="nanoprobe-array: intraday bars, features and daily intraday summaries.",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -15,12 +21,7 @@ app = typer.Typer(help="nanoprobe-array: intraday bars, features and daily intra
 
 @app.callback()
 def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
-    root = logging.getLogger("nanoprobe_array")
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    if not root.handlers:
-        h = logging.StreamHandler(sys.stderr)
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%H:%M:%S"))
-        root.addHandler(h)
+    setup_logging("nanoprobe_array", verbose)
 
 
 @app.command()
