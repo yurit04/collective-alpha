@@ -83,8 +83,15 @@ def test_runs_every_step_in_order_and_records_it(tmp_path):
     assert fake.calls == [["subspace", "sync"], ["cortical", "sync"], ["sensor", "sync"],
                           ["vinculum", "build"], ["nanoprobe", "build"], ["queen", "build"]]
     log = Path(res.log).read_text()
-    assert "subspace working" in log and "queen: ok in 60s" in log
-    assert "subspace working" in lines                       # not quiet: step output is echoed
+    def at(minutes):   # progress lines carry the machine's local time
+        return (START + timedelta(minutes=minutes)).astimezone().strftime("%H:%M:%S")
+
+    assert "    subspace working" in log and f"=== {at(6)} [6/6] queen: ok, 1m" in log
+    assert lines[0].startswith(f"=== {START.astimezone():%Y-%m-%d} {at(0)} run ")  # the date once
+    assert lines[1] == f"=== {at(0)} [1/6] massive: subspace sync"
+    assert "    subspace working" in lines                   # not quiet: step output is echoed, indented
+    assert lines[-1] == (f"=== {at(6)} done: ok in 6m: massive 1m, edgar 1m, finra 1m, vinculum 1m, "
+                         "nanoprobe 1m, queen 1m")
     [row] = runner.history()
     assert row["status"] == "ok" and row["full"] and row["failed"] == []
     assert [s["seconds"] for s in row["steps"]] == [60.0] * 6

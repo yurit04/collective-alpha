@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from ._config import Settings, load_settings
+from ._text import duration, table
 
 
 @dataclass(frozen=True)
@@ -424,14 +425,19 @@ class Runner:
         log_path = Path(res.log)
         log_path.parent.mkdir(parents=True, exist_ok=True)
         need_ac = scheduled and self.settings.require_ac
+        shown_day = None
         with open(log_path, "a", buffering=1) as log:
             def say(line: str) -> None:
-                stamp = self.clock().astimezone().strftime("%Y-%m-%d %H:%M:%S")
+                """A progress line: `=== 08:41:54 ...`, with the date when it is new to this run."""
+                nonlocal shown_day
+                now = self.clock().astimezone()
+                stamp = now.strftime("%H:%M:%S") if now.date() == shown_day else now.strftime("%Y-%m-%d %H:%M:%S")
+                shown_day = now.date()
                 log.write(f"=== {stamp} {line}\n")
                 echo(f"=== {stamp} {line}")
 
-            say(f"run {run_id}: {', '.join(s.name for s in steps)}"
-                + (f" (catch-up of {res.catch_up_of})" if res.mode == "catch-up" else ""))
+            kind = f"catch-up of {res.catch_up_of}" if res.mode == "catch-up" else res.mode
+            say(f"run {run_id} ({kind}), {len(steps)} step(s): {', '.join(s.name for s in steps)}")
             if not need_ac and self.power() == "battery":
                 say("warning: on battery power; the Mac may sleep during the run (`caffeinate -s` holds only on AC)")
             step = None
@@ -450,10 +456,10 @@ class Runner:
                                and any(r.name == n and r.status not in DONE for r in res.steps)]
                     if blocked:
                         r = StepResult(step.name, list(step.command), "deferred", detail=f"waits for {', '.join(blocked)}")
-                        say(f"{step.name}: deferred, {r.detail}")
+                        say(f"[{k + 1}/{len(steps)}] {step.name}: deferred, {r.detail}")
                         res.steps.append(r)
                         continue
-                    res.steps.append(self._step(step, log, say, echo, quiet))
+                    res.steps.append(self._step(step, log, say, echo, quiet, f"[{k + 1}/{len(steps)}] {step.name}"))
                 left = [r for r in res.steps if r.status not in DONE]
                 res.status = ("ok" if not left else
                               "deferred" if all(r.status == "deferred" for r in left) else "failed")
@@ -466,20 +472,25 @@ class Runner:
             finally:
                 res.finished = self.clock().isoformat()
                 self._record(res)
-                say(f"done: {res.status}" + (f" ({', '.join(res.failed)})" if res.failed else ""))
+                took = (datetime.fromisoformat(res.finished) - datetime.fromisoformat(res.started)).total_seconds()
+                say(f"done: {res.status} in {duration(took)}"
+                    + (f": {steps_summary([asdict(r) for r in res.steps])}" if res.steps else ""))
         return res
 
     def _step(self, step: Step, log: IO[str], say: Callable[[str], None], echo: Callable[[str], None],
-              quiet: bool) -> StepResult:
+              quiet: bool, tag: str | None = None) -> StepResult:
+        """Run one step; progress lines start with `tag` ("[2/6] edgar"), its output is indented."""
+        tag = tag or step.name
         start = self.clock()
         path = self.resolve(step.command[0])
         r = StepResult(step.name, list(step.command), started=start.isoformat())
         if path is None:
             r.status, r.exit_code, r.detail = "failed", EXIT_NOT_FOUND, f"cannot find `{step.command[0]}`"
-            say(f"{step.name}: FAILED, {r.detail} (run `uv sync --all-packages`)")
+            say(f"{tag}: FAILED, {r.detail} (run `uv sync --all-packages`)")
             return r
 
         def out(line: str) -> None:
+            line = "    " + line
             log.write(line + "\n")
             if not quiet:
                 echo(line)
@@ -489,7 +500,7 @@ class Runner:
         waited = 0.0
         while True:
             r.attempts += 1
-            say(f"{step.name}: {' '.join(step.command)}" + (f" (attempt {r.attempts})" if r.attempts > 1 else ""))
+            say(f"{tag}: {' '.join(step.command)}" + (f" (attempt {r.attempts})" if r.attempts > 1 else ""))
             try:
                 code = self.execute(argv, out, limit * 60 if limit > 0 else None)
             except StepTimeout as exc:
@@ -501,7 +512,7 @@ class Runner:
             if waited >= self.settings.busy_wait_minutes:
                 r.status, r.detail = "busy", f"another job still held the writer lock after {waited:g} min"
                 break
-            say(f"{step.name}: another job holds the writer lock; retrying in {self.settings.busy_retry_minutes} min")
+            say(f"{tag}: another job holds the writer lock; retrying in {self.settings.busy_retry_minutes} min")
             self.sleep(self.settings.busy_retry_minutes * 60)
             waited += self.settings.busy_retry_minutes
         r.seconds = round((self.clock() - start).total_seconds(), 1)
@@ -509,7 +520,8 @@ class Runner:
             r.status = "ok" if r.exit_code == 0 else "failed"
             if r.status == "failed":
                 r.detail = f"exit code {r.exit_code}"
-        say(f"{step.name}: {r.status.upper() if r.status != 'ok' else 'ok'} in {r.seconds:g}s"
+        took = duration(r.seconds)
+        say(f"{tag}: " + (f"ok, {took}" if r.status == "ok" else f"{r.status.upper()} after {took}")
             + (f", {r.detail}" if r.detail else ""))
         return r
 
@@ -519,13 +531,27 @@ class Runner:
             fh.write(json.dumps(res.to_dict()) + "\n")
 
 
+def steps_summary(steps: list[dict[str, Any]]) -> str:
+    """A run's steps (as recorded) grouped by how they ended: ok steps with their times, then each
+    other outcome once with its steps ("deferred (on battery power): edgar, finra"; "all ..." when
+    every step ended that way)."""
+    groups: dict[tuple[str, str], list[str]] = {}   # (status, detail) -> steps, in order
+    for st in steps:
+        ran = st.get("started") or st.get("seconds")
+        name = st["name"] + (f" {duration(st.get('seconds'))}" if ran else "")
+        status = st.get("status", "?")
+        groups.setdefault((status, "" if status == "ok" else st.get("detail") or ""), []).append(name)
+    parts = []
+    for (status, detail), names in groups.items():
+        label = status + (f" ({detail})" if detail else "")
+        parts.append(", ".join(names) if status == "ok" else
+                     f"all {label}" if len(groups) == 1 and len(names) > 1 else f"{label}: {', '.join(names)}")
+    return "; ".join(parts)
+
+
 def render_runs(rows: list[dict[str, Any]], width: int | None = None) -> str:
     """Recorded runs (oldest first) as a table: run, status, how long it took, what kind of run,
-    and its steps, grouped by how they ended: ok steps with their times, then each other outcome
-    once with its steps ("deferred (on battery power): edgar, finra"; "all ..." when every step
-    ended that way)."""
-    from ._text import duration, table
-
+    and its steps (`steps_summary`)."""
     out = [("run", "status", "took", "kind", "steps")]
     for r in rows:
         steps = r.get("steps", [])
@@ -534,28 +560,14 @@ def render_runs(rows: list[dict[str, Any]], width: int | None = None) -> str:
             took = (datetime.fromisoformat(r["finished"]) - datetime.fromisoformat(r["started"])).total_seconds()
         kind = (f"catch-up of {r.get('catch_up_of')}" if r.get("mode") == "catch-up"
                 else "full" if r.get("full") else "partial")
-        groups: dict[tuple[str, str], list[str]] = {}   # (status, detail) -> steps, in order
-        for st in steps:
-            ran = st.get("started") or st.get("seconds")
-            name = st["name"] + (f" {duration(st.get('seconds'))}" if ran else "")
-            status = st.get("status", "?")
-            groups.setdefault((status, "" if status == "ok" else st.get("detail") or ""), []).append(name)
-        parts = []
-        for (status, detail), names in groups.items():
-            label = status + (f" ({detail})" if detail else "")
-            parts.append(", ".join(names) if status == "ok" else
-                         f"all {label}" if len(groups) == 1 and len(names) > 1 else f"{label}: {', '.join(names)}")
-        text = "; ".join(parts)
         out.append((r.get("run_id", "?"), r.get("status", "?"), duration(took) if took is not None else "-",
-                    kind, text))
+                    kind, steps_summary(steps)))
     return "\n".join(table(out, width))
 
 
 def render_dry_run(res: RunResult, root: Path, width: int | None = None) -> str:
     """What `collective run --dry-run` would do: the kind of run, then one row per step (its
     command by program name, and what it does), then where the programs and the log are."""
-    from ._text import table
-
     n = len(res.steps)
     kind = {"catch-up": f"a catch-up of {res.catch_up_of}, the steps it left failed or deferred",
             "partial": f"a partial run, {n} of {len(STEPS)} steps"}.get(res.mode, f"the full run, all {n} steps in order")
