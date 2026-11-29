@@ -96,6 +96,19 @@ Changes to the protocol live in [`configs/deviations.toml`](configs/deviations.t
    - Left as is: QQQ's dividends start in 2011, so its returns before then miss a yield under
      1% a year.
 
+**Data fix, after the first development run.** The security master split two of the
+basket's ETFs in two:
+- QQQ at its 2011 ticker change from QQQQ;
+- USO at its 2020 reverse split, which came with a new FIGI.
+
+So the first run left out QQQ before March 2011 and USO before April 2020. Two documented link
+overrides in `massive-subspace-stream` (`_identity/overrides.csv`, with identity checks) now join
+each into one security.
+
+This is a fix to the data, not to the protocol: the basket was always these twenty. It changed
+the result for the worse. The first run chose T2 with a deflated Sharpe of 0.914 (a pass); the
+corrected basket gives 0.886 (a fail). Both numbers are recorded here.
+
 ## Run
 
 ```bash
@@ -106,4 +119,33 @@ Notebooks in `notebooks/` (results committed). Reusable code in `src/temporal_vo
 
 ## Results
 
-Not run yet.
+### Development, 2008-08 to 2015 (notebooks 00 and 01)
+
+**No-go: the development gate fails, narrowly.** The protocol's decision is no-go, whatever the
+holdout shows.
+
+| | T1 | **T2** (chosen) | T3 | Always on |
+|---|---|---|---|---|
+| Net Sharpe ratio (vs SHY) | 0.43 | **0.46** | 0.45 | 0.27 |
+| Annual return, net | 3.2% | 3.4% | 3.1% | 3.1% |
+| Volatility | 4.8% | 4.8% | 4.2% | 7.2% |
+| Max drawdown | -6.2% | -5.1% | -5.3% | -17.2% |
+| Monthly correlation with SPY | 0.47 | 0.39 | 0.45 | 0.79 |
+
+- **Deflated Sharpe ratio of T2: 0.886, under the 0.90 required.**
+  - The other development checks pass: lag 2 gives 0.47, doubled costs 0.44.
+  - The shortfall is mostly the short period. Deviation 1 left 7.4 years, and that is too short
+    for a 0.46 Sharpe ratio.
+- **The trend filter does what it is for.** Against holding the basket all the time, it:
+  - raised the Sharpe ratio from 0.27 to 0.46;
+  - cut the worst drawdown from -17% to -5%;
+  - lost 0.6% in SPY's worst tenth of months, which averaged -9.1% (always-on: -3.6%);
+  - made +4.2% in Aug-Dec 2008, while SPY fell 27.5%.
+- **It earns little in absolute terms:** 3.4% a year at 4.8% volatility, against 1.3% for SHY.
+  Unlevered inverse-volatility sizing makes it a bond-heavy, low-risk book.
+- **Costs at $100,000 are negligible:** about 14 orders a month and $67 a year in commission.
+
+### Holdout, 2016 onward
+
+Not run.
+
