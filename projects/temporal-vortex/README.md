@@ -122,7 +122,7 @@ Notebooks in `notebooks/` (results committed). Reusable code in `src/temporal_vo
 ### Development, 2008-08 to 2015 (notebooks 00 and 01)
 
 **No-go: the development gate fails, narrowly.** The protocol's decision is no-go, whatever the
-holdout shows.
+holdout shows (it was then run anyway; see below).
 
 | | T1 | **T2** (chosen) | T3 | Always on |
 |---|---|---|---|---|
@@ -145,7 +145,33 @@ holdout shows.
   Unlevered inverse-volatility sizing makes it a bond-heavy, low-risk book.
 - **Costs at $100,000 are negligible:** about 14 orders a month and $67 a year in commission.
 
-### Holdout, 2016 onward
+### Holdout, 2016 to 2026-11-27 (notebook 02)
 
-Not run.
+Run once, after the development verdict, at the user's request. **Still no-go:** T2 passes every
+holdout test, but not the development gate.
+
+| | T2 | Always on | SPY | SHY |
+|---|---|---|---|---|
+| Net Sharpe ratio (vs SHY) | **0.56** (needs 0.40) | 0.56 | | |
+| Annual return | 3.9% | 5.0% | 14.4% | 1.7% |
+| Max drawdown | **-8%** (limit -20%) | -17% | | |
+| 20 Feb-23 Mar 2020 | -4.5% | -12.5% | -33.7% | |
+| 2022 | -5.1% | -11.2% | -18.2% | -3.9% |
+
+| Criterion | Value | Pass |
+|---|---|---|
+| Development deflated Sharpe ≥ 0.90 | 0.886 | no |
+| Development Sharpe with lag 2 / doubled costs > 0 | 0.47 / 0.44 | yes |
+| Holdout Sharpe ≥ 0.40 | 0.56 | yes |
+| Holdout max drawdown ≥ -20% | -8% | yes |
+| Holdout Sharpe above always-on | 0.563 vs 0.560 | yes, by a hair |
+
+- **Development and holdout agree** (Sharpe 0.46 and 0.56), unlike tertiary-adjunct's long-only
+  book, which flipped from losing to winning.
+- **In the holdout the trend filter bought safety, not a better ratio.** Against holding the
+  basket, it gave up about 1% a year and halved the drawdown.
+- **It earns about 2% a year over short Treasuries.** It is a cautious multi-asset book with a
+  crash brake, not a source of high returns.
+- **A paper test would need a protocol of its own,** written first. That protocol should say
+  what the trend rule is for: smaller crash losses, since higher returns are not on offer.
 
