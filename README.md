@@ -45,7 +45,7 @@ out; `uv run python tools/check_architecture.py --graph` prints the full graph.<
 | [`finra-sensor-array`](core/finra-sensor-array/README.md) | `sensor` | FINRA short interest (from 2017) and daily short sale volume (from 2009) |
 | [`vinculum`](core/vinculum/README.md) | `vinculum` | The join: checked CIKs, daily market cap, public float, size universes, fundamentals and short data per security |
 | [`neural-processor`](core/neural-processor/README.md) | | ~50 point-in-time signals in seven groups (value, profitability, quality, leverage, growth, price, short interest), transforms and composites |
-| [`unimatrix-zero`](core/unimatrix-zero/README.md) | | Backtests: returns across successors with delisting exits, portfolio builders, daily engine with lag and costs, analytics |
+| [`unimatrix-zero`](core/unimatrix-zero/README.md) | | Daily backtests: returns across successors with delisting exits, portfolio builders, daily engine with lag and costs, analytics |
 | [`borg-queen`](core/borg-queen/README.md) | `queen` | Factor risk model (market, sector, style), covariance forecasts, attribution; cost-aware optimizer |
 | [`transwarp-conduit`](core/transwarp-conduit/README.md) | `conduit` | Execution through Interactive Brokers: order sheets with limits, paper-first market-on-close orders, journal, reconciliation |
 | [`nanoprobe-array`](core/nanoprobe-array/README.md) | `nanoprobe` | Intraday: minute bars resampled on a session clock with gap rules, auction prices, per-bar features, daily intraday summaries since 2003 |
