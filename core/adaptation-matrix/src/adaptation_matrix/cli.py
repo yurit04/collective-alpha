@@ -10,7 +10,7 @@ from typing import Annotated
 
 import polars as pl
 import typer
-from ocular_implant import count, frame_text, json_text, table, terminal_width
+from ocular_implant import compact, count, frame_text, json_text, table, terminal_width
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import BusyError, Layout
@@ -132,30 +132,45 @@ def calibrate(test_start: Annotated[str | None, typer.Option(help="hold out days
               ) -> None:
     """Fit the cost models on the measured days and print them (decision 0017): the spread formula
     and its out-of-sample check, the close, impact by size and the time-of-day profile."""
-    import polars as pl
-
     cal = _matrix().calibrate(test_start=test_start, refresh=refresh)
+    typer.echo(_calibration_text(cal, terminal_width()))
+
+
+def _calibration_text(cal, width: int | None) -> str:
+    """The fits as labelled lines and plain tables, and whether unimatrix-zero's SPREAD_FIT
+    (a copy of this fit) still matches."""
     s = cal.spread
-    with pl.Config(tbl_rows=40, float_precision=2, tbl_cols=20, tbl_width_chars=200, tbl_hide_dataframe_shape=True):
-        typer.echo(f"spread fit ({s.rows:,} stock-days): adv_slope {s.adv_slope:.4f}, vol_slope {s.vol_slope:.4f}, "
-                   f"knots {[(f'{k:.0e}', round(c, 4)) for k, c in s.knots]}")
-        typer.echo("levels (bps at $100M ADV, 2% vol): "
-                   + ", ".join(f"{y}: {v:.3f}" for y, v in s.levels.items()))
-        typer.echo(f"\nheld out from {cal.test_start} (fit on earlier days):")
-        typer.echo(cal.validation)
-        typer.echo("\nclose vs the pre-close mid:")
-        typer.echo(cal.close)
-        typer.echo("\nimpact (square-root coefficient):")
-        typer.echo(cal.impact)
-        typer.echo(f"\ntime of day (tactical-cube tod): {cal.tod_pairs()}")
+    knots = ", ".join(f"{compact(k, money=True)}\xa0ADV\xa0{c:+.4f}" for k, c in s.knots)   # \xa0: kept together
+    levels = ", ".join(f"{y}\xa0{v:.2f}" for y, v in s.levels.items())
+    head = [("spread fit", f"{s.rows:,} stock-days: ADV slope {s.adv_slope:.4f}, volatility slope "
+                           f"{s.vol_slope:.4f}; knots {knots}"),
+            ("levels", f"bps at $100M ADV and 2% volatility: {levels}")]
+    bps = {c: 2 for frame in (cal.validation, cal.close, cal.impact) for c in frame.columns
+           if c.endswith(("_bps", "_ratio", "_coef"))}
+    tod = ", ".join(f"{m}\xa0{x:.2f}" for m, x in cal.tod_pairs())
+    tail = [("time of day", f"multiplier by minute of the session (tactical-cube's tod): {tod}")]
     try:
         from unimatrix_zero import SPREAD_FIT
         same = (abs(SPREAD_FIT.adv_slope - s.adv_slope) < 1e-3 and abs(SPREAD_FIT.vol_slope - s.vol_slope) < 1e-3
                 and all(abs(dict(SPREAD_FIT.levels).get(y, 0) - v) < 1e-2 for y, v in s.levels.items()))
-        typer.echo("\nunimatrix_zero.SPREAD_FIT " + ("matches this fit" if same else
-                                                     "differs from this fit: update it (decision 0017)"))
+        tail.append(("SPREAD_FIT", "unimatrix_zero.SPREAD_FIT " + (
+            "matches this fit" if same else "differs from this fit: update it (decision 0017)")))
     except ImportError:
         pass
+    return "\n".join([
+        "\n".join(table(head, width)),
+        "",
+        f"held out from {cal.test_start} (fit on earlier days), by ADV:",
+        frame_text(cal.validation, rows=None, width=width, decimals=bps),
+        "",
+        "close against the pre-close mid:",
+        frame_text(cal.close, rows=None, width=width, decimals=bps),
+        "",
+        "impact (square-root coefficient):",
+        frame_text(cal.impact, rows=None, width=width, decimals=bps),
+        "",
+        "\n".join(table(tail, width)),
+    ])
 
 
 @app.command()

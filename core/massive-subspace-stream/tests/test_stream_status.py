@@ -46,3 +46,10 @@ def test_service_status_shows_both_jobs(tmp_path, monkeypatch):
     assert "state      running, pid 1924" in stream and "schedule   at login, restarted after a failure" in stream
     data = json.loads(CliRunner().invoke(cli.app, ["service", "status", "--only", "stream", "--json"]).output)
     assert list(data) == ["stream"] and data["stream"]["restart"] == "after a failure"
+
+
+def test_identity_report_rows_in_words():
+    rows = dict(cli._report_rows({"bar_days": 50398749, "bar_days_mapped_pct": 100.0, "id_source":
+                                  {"symbol": 7023, "composite_figi": 17529}, "ok": True}))
+    assert rows["bar days"] == "50,398,749" and rows["bar days mapped pct"] == "100.0"
+    assert rows["id source"] == "composite_figi 17,529, symbol 7,023" and rows["ok"] == "True"

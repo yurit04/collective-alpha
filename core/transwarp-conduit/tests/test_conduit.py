@@ -1,5 +1,6 @@
 """transwarp-conduit offline: SimBroker, a fake security master, fake market data, a fixed clock."""
 
+import json
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -465,7 +466,16 @@ def test_cli_read_commands_print_plain_tables(tmp_path, monkeypatch):
     assert lines[header].split() == ["ticker", "action", "trade_shares", "price", "trade_value", "post_weight",
                                      "est_cost_bps", "status", "note"]
     aapl = next(line for line in lines[header:] if line.startswith("AAPL")).split()
-    assert aapl[:5] == ["AAPL", "BUY", "100", "200", "$20.0K"]   # whole prices: no decimals and aapl[5] == "0.0200"
+    assert aapl[:5] == ["AAPL", "BUY", "100", "200", "$20.0K"] and aapl[5] == "0.0200"   # whole prices: no decimals
+    summary = dict(line.split(None, 1) for line in lines[:header - 1] if line and not line.startswith("est."))
+    assert summary["status"] == "planned (nothing is sent until `conduit submit`)"
+    assert summary["orders"] == "3 to send: $30.0K bought, $20.0K sold, turnover 5.0%"
+    assert summary["after"] == "gross 5.0%, net +1.0%" and summary["issues"] == "none"
+    data = json.loads(run.invoke(cli.app, ["show", sheet.sheet_id, "--json"]).output)
+    assert data["summary"] == json.loads(json.dumps(sheet.summary())) and len(data["orders"]) == 3
+    st = run.invoke(cli.app, ["status"]).output.splitlines()
+    assert st[0].startswith("account          DU***0001 (paper), port ")
+    assert json.loads(run.invoke(cli.app, ["status", "--json"]).output)["paper"] is True
     assert "shape:" not in out and "┌" not in out
 
     c.submit(sheet.sheet_id)                       # SimBroker: in memory

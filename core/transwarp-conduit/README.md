@@ -42,10 +42,10 @@ cost comparison with unimatrix-zero's CostModel (phase 2), then live trading (ph
 ## Use
 
 ```bash
-uv run conduit status                       # account (masked), paper?, NAV, positions, open orders
+uv run conduit status [--json]              # account (masked), paper?, NAV, positions, open orders
 uv run conduit contracts targets.parquet    # which securities map to an IB contract, which do not
 uv run conduit plan targets.parquet         # dry run: order sheet saved under the data root
-uv run conduit show 20261104-41f8d8         # look at it again
+uv run conduit show 20261104-41f8d8         # look at it again (--json: the summary and orders as data)
 uv run conduit submit 20261104-41f8d8       # after the checks, sends MOC orders (asks first)
 uv run conduit orders 20261104-41f8d8       # their status
 uv run conduit reconcile 20261104-41f8d8    # after the close: expected vs actual, slippage

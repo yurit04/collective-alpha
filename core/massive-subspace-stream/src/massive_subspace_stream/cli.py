@@ -15,6 +15,7 @@ from typing import Annotated
 
 import typer
 from ocular_implant import (
+    check_text,
     count,
     et_time,
     frame_text,
@@ -487,9 +488,10 @@ def identity_build(
 
 
 @identity_app.command("check")
-def identity_check() -> None:
+def identity_check(
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
+) -> None:
     """Coverage, consistency and regression checks on the built security master."""
-    import json
 
     import polars as pl
 
@@ -506,14 +508,33 @@ def identity_check() -> None:
     report = run_checks(master, secs, bars, pl.read_parquet(layout.identity_file("splits")),
                         pl.read_parquet(layout.identity_file("dividends")))
     cases = report.pop("regression")
-    typer.echo(json.dumps(report, indent=2, default=str))
-    failed = 0
-    for c in cases:
-        color = {"pass": typer.colors.GREEN, "FAIL": typer.colors.RED}.get(c["result"], typer.colors.YELLOW)
-        typer.secho(f"  {c['result']:<7} {c['case']}  ({c.get('detail', '')})", fg=color)
-        failed += c["result"] == "FAIL"
-    if failed:
+    if as_json:
+        typer.echo(json_text({**report, "regression": cases}))
+    else:
+        typer.echo("\n".join(table(_report_rows(report), terminal_width())) + "\n")
+    outcome = {"pass": True, "FAIL": False}
+    results = [(c["case"], outcome.get(c["result"], c["result"]), c.get("detail", "")) for c in cases]
+    if not as_json:
+        typer.echo(check_text(results, terminal_width()))
+    if any(c["result"] == "FAIL" for c in cases):
         raise typer.Exit(1)
+
+
+def _report_rows(report: dict) -> list[tuple[str, str]]:
+    """A report of counts as labelled lines: numbers with separators, a dict of counts on one
+    line, largest first (`composite_figi 17,529, cik 17,082, symbol 7,023`)."""
+    def text(v) -> str:
+        if isinstance(v, dict):
+            return ", ".join(f"{k} {text(n)}" for k, n in sorted(v.items(), key=lambda kv: -_num(kv[1])))
+        if isinstance(v, bool) or not isinstance(v, int | float):
+            return str(v)
+        return count(v) if isinstance(v, int) or float(v).is_integer() and abs(v) > 100 else f"{v:,.1f}"
+
+    return [("measure", "value"), *((k.replace("_", " "), text(v)) for k, v in report.items())]
+
+
+def _num(v) -> float:
+    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else 0.0
 
 
 @identity_app.command("show")

@@ -23,8 +23,9 @@ def table(rows: Sequence[Sequence[str]], width: int | None = None,
     """Rows (the first is the header) as aligned lines, two spaces between columns; the columns
     whose positions are in `right` (numbers) are right-aligned. The last column is free text:
     with a `width` (the terminal's) it wraps inside its column, at spaces and never between a
-    date and its time; without one, every row stays on one line. A right-aligned last column
-    never wraps."""
+    date and its time, nor at a no-break space (`\xa0`, printed as a space: `2024\xa03.07`
+    keeps a year with its value); without one, every row stays on one line. A right-aligned last
+    column never wraps."""
     n = len(rows[0])
     widths = [max(len(r[i]) for r in rows) for i in range(n)]
 
@@ -38,8 +39,9 @@ def table(rows: Sequence[Sequence[str]], width: int | None = None,
         head = "".join(cell(v, i) + "  " for i, v in enumerate(r[:-1]))
         last = [cell(r[-1], n - 1) if (n - 1) in right else r[-1]]
         if room >= 30:
-            glued = _DATE_TIME.sub("\\1\0\\2", r[-1])
+            glued = _DATE_TIME.sub("\\1\0\\2", r[-1]).replace("\xa0", "\0")
             last = [t.replace("\0", " ") for t in textwrap.wrap(glued, room, break_on_hyphens=False)] or [""]
+        last = [t.replace("\xa0", " ") for t in last]
         lines.append((head + last[0]).rstrip())
         lines += [" " * indent + more for more in last[1:]]
     return lines
@@ -69,3 +71,22 @@ def json_text(value: Any, line: int = 100, _indent: int = 0) -> str:
             return flat
         return "[\n" + ",\n".join(inner + json_text(v, line, _indent + 2) for v in value) + "\n" + pad + "]"
     return json.dumps(value, default=str)
+
+
+def check_text(results: Sequence[tuple[str, bool | str, str]], width: int | None = None) -> str:
+    """Check results, (name, outcome, detail) with outcome True (pass), False (FAIL) or a word
+    of its own ("skipped"), as a table (result, check, found), then one line that counts them
+    and names the failures: `40 passed, 1 failed (TSM 2026-10-30 market cap ~2,100B)`."""
+    def word(outcome: bool | str) -> str:
+        return outcome if isinstance(outcome, str) else ("pass" if outcome else "FAIL")
+
+    rows = [("result", "check", "found"), *((word(o), name, str(detail)) for name, o, detail in results)]
+    counts: dict[str, int] = {}
+    for _, o, _ in results:
+        counts[word(o)] = counts.get(word(o), 0) + 1
+    failed = [name for name, o, _ in results if o is False]
+    summary = f"{counts.pop('pass', 0)} passed, {counts.pop('FAIL', 0)} failed"
+    summary += "".join(f", {n} {w}" for w, n in counts.items())
+    if failed:
+        summary += f" ({'; '.join(failed)})"
+    return "\n".join([*table(rows, width), "", summary])

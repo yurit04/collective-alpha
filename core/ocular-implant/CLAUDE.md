@@ -7,7 +7,8 @@ User docs: README.md in this folder. Design: docs/decisions/0019-ocular-implant.
 
 | Name | Use |
 |---|---|
-| `table(rows, width=None, right=())` -> list[str] | aligned lines (first row = header); `right`: right-aligned column positions; with `width` the last column wraps (never between a date and its time); a right-aligned last column never wraps |
+| `table(rows, width=None, right=())` -> list[str] | aligned lines (first row = header); `right`: right-aligned column positions; with `width` the last column wraps (never between a date and its time, nor at a no-break space `\xa0`, printed as a space); a right-aligned last column never wraps |
+| `check_text(results, width=None)` -> str | check results `(name, outcome, detail)` (outcome True/False/a word such as "skipped") as a table result, check, found, then `N passed, M failed[, K skipped] (failed names)`; the caller sets the exit code |
 | `terminal_width()` | columns of the terminal; None when stdout is not a tty (pass it as `width`) |
 | `frame_text(df, rows=20, width=None, *, last=True, money=(), decimals=None)` -> str | a Polars frame as a table: ints `count` (integer `id`/`*_id` columns plain), floats >= 1e6 `compact` (`$` for `money` columns), a float column of whole values as ints, else 2 decimals (4 for a column within 1; `decimals` per column; a rounded zero has no minus), bools yes/no, aware datetimes ET to the minute (seconds or microseconds when a value has them), nulls `-`, numbers right-aligned; more than `rows`: last/first `rows` plus a note; with `width` the columns that do not fit are dropped and named; an empty frame is "no rows" |
 | `count(n)`, `compact(x, money=False)`, `size(bytes)`, `yes_no(x)`, `duration(seconds)` | `49,679,476`; `14.5B`/`$3.91T`; `98.7 MB` (1024-based); `yes`/`no`; `45s`/`12m`/`1h05m`; missing -> `-` |
@@ -19,7 +20,7 @@ User docs: README.md in this folder. Design: docs/decisions/0019-ocular-implant.
 ## Internals (private)
 
 ```
-_text.py      table, terminal_width, duration, json_text
+_text.py      table, terminal_width, duration, json_text, check_text
 _numbers.py   count, compact, size, yes_no
 _time.py      ET, et_time
 _frames.py    frame_text

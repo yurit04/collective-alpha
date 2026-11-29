@@ -35,6 +35,7 @@ date        ticker  shares   close      volume  primary
 | Function | What it does |
 |---|---|
 | `table(rows, width=None, right=())` | aligned lines; the first row is the header; `right` = right-aligned column positions; with a `width` the last column wraps inside it |
+| `check_text(results, width=None)` | `vinculum check`, `queen check` and `subspace identity check`: a table of results (pass, FAIL, skipped) and `57 passed, 0 failed` (with the failed checks named) |
 | `terminal_width()` | the terminal's width, or None when the output is piped (rows stay whole) |
 | `frame_text(df, rows=20, width=None, last=True, money=(), decimals=None)` | a frame as a table (see below) |
 | `count(n)` | `49,679,476` |

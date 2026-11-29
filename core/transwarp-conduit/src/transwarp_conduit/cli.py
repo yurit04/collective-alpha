@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 from pathlib import Path
@@ -10,7 +9,7 @@ from typing import Annotated
 
 import polars as pl
 import typer
-from ocular_implant import frame_text, terminal_width
+from ocular_implant import compact, frame_text, json_text, table, terminal_width
 
 app = typer.Typer(help="transwarp-conduit: execution through Interactive Brokers (paper first).",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -62,16 +61,64 @@ def _targets(path: Path, on: str | None) -> pl.DataFrame:
     return t
 
 
-def _print_sheet(sheet, rows: int = 25) -> None:
-    typer.echo(json.dumps(sheet.summary(), indent=1, default=str))
+JSON = typer.Option("--json", help="Machine-readable output.")
+
+
+def _print_sheet(sheet, rows: int = 25, as_json: bool = False) -> None:
+    """The sheet's summary as labelled lines and its orders as a table; with `as_json`, the
+    summary and every order as data."""
     orders = sheet.orders.filter(pl.col("status") != "none").select(SHOW)
-    typer.echo(frame_text(orders, rows=rows, width=terminal_width(), last=False, money={"trade_value"}))
+    if as_json:
+        typer.echo(json_text({"summary": sheet.summary(), "orders": orders.to_dicts()}))
+        return
+    width = terminal_width()
+    typer.echo("\n".join(table(_sheet_rows(sheet.summary()), width)) + "\n")
+    typer.echo(frame_text(orders, rows=rows, width=width, last=False, money={"trade_value"}))
+
+
+def _sheet_rows(s: dict) -> list[tuple[str, str]]:
+    """`OrderSheet.summary()` in words."""
+    def usd(x) -> str:
+        return compact(x, money=True)
+
+    left = [f"{s['skipped_small']} skipped as too small"] if s["skipped_small"] else []
+    left += [f"{s['blocked']} blocked"] if s["blocked"] else []
+    unmanaged = s["unmanaged_positions"]
+    return [("sheet", s["sheet_id"]),
+            ("status", s["status"] + (" (nothing is sent until `conduit submit`)" if s["status"] == "planned" else "")),
+            ("prices", f"closes of {s['price_date']}"),
+            ("capital", usd(s["capital"])),
+            ("orders", f"{s['orders']} to send: {usd(s['buy_usd'])} bought, {usd(s['sell_usd'])} sold, "
+                       f"turnover {s['turnover']:.1%}" + (f"; {', '.join(left)}" if left else "")),
+            ("after", f"gross {s['gross_after']:.1%}, net {s['net_after']:+.1%}"),
+            ("est. cost", f"${s['est_cost_usd']:,.2f}"),
+            ("unmanaged", f"{unmanaged} position(s) this package did not order (left alone)" if unmanaged
+             else "none"),
+            ("issues", "; ".join(s["issues"]) or "none"),
+            ("warnings", "; ".join(s["warnings"]) or "none")]
+
+
+def _status_rows(info: dict) -> list[tuple[str, str]]:
+    """`Conduit.status()` in words (the account id is already masked)."""
+    def usd(x) -> str:
+        return "-" if x is None else compact(x, money=True)
+
+    cap = info["capital_setting"]
+    return [("account", f"{info['account']} ({'paper' if info['paper'] else 'LIVE'}), port {info['port']}"),
+            ("net liquidation", usd(info["net_liquidation"])),
+            ("cash", usd(info["cash"])),
+            ("positions", f"{info['positions']:,}, gross value {usd(info['gross_position_value'])}"),
+            ("open orders", f"{info['open_conduit_orders']} from this package"),
+            ("capital", usd(cap) if cap else "net liquidation (no `capital` setting)"),
+            ("last sheet", info["last_sheet"] or "none"),
+            ("data root", info["data_root"])]
 
 
 @app.command()
-def status() -> None:
+def status(as_json: Annotated[bool, JSON] = False) -> None:
     """Account (masked id), paper or live, NAV, positions, open orders from this package."""
-    typer.echo(json.dumps(_run(lambda: _conduit().status()), indent=1, default=str))
+    info = _run(lambda: _conduit().status())
+    typer.echo(json_text(info) if as_json else "\n".join(table(_status_rows(info), terminal_width())))
 
 
 @app.command()
@@ -97,20 +144,22 @@ def plan(targets: Annotated[Path, typer.Argument(help="Parquet or CSV: security_
          on: Annotated[str | None, typer.Option(help="Rebalance date in the file (default: the latest).")] = None,
          capital: Annotated[float | None, typer.Option(help="Dollars to run (default: settings, else NAV).")] = None,
          drop_blocked: Annotated[bool, typer.Option(help="Drop blocked orders instead of blocking the sheet.")] = False,
-         borrow_check: bool = True, refresh_contracts: bool = False) -> None:
+         borrow_check: bool = True, refresh_contracts: bool = False,
+         as_json: Annotated[bool, JSON] = False) -> None:
     """Dry run: build and save an order sheet. Nothing is sent."""
     c = _conduit()
     t = _targets(targets, on)
     sheet = _run(lambda: c.plan(t, capital=capital, drop_blocked=drop_blocked, check_borrow=borrow_check,
                                 refresh_contracts=refresh_contracts))
-    _print_sheet(sheet)
-    typer.echo(f"saved: {c.journal.sheets / sheet.sheet_id}")
+    _print_sheet(sheet, as_json=as_json)
+    if not as_json:
+        typer.echo(f"\nsaved: {c.journal.sheets / sheet.sheet_id}")
 
 
 @app.command()
-def show(sheet_id: str, rows: int = 50) -> None:
+def show(sheet_id: str, rows: int = 50, as_json: Annotated[bool, JSON] = False) -> None:
     """An order sheet's summary and orders."""
-    _print_sheet(_conduit().sheet(sheet_id), rows)
+    _print_sheet(_conduit().sheet(sheet_id), rows, as_json)
 
 
 @app.command()

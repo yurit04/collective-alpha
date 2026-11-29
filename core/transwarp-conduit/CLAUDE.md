@@ -23,7 +23,7 @@ before `on`, capped at `closed_through()`), `plan(targets, on, capital, refresh_
 OrderSheet (saved, nothing sent), `sheet(id)`, `cutoff(day)`, `submit(id, live=False)`,
 `orders(id)`, `sync_fills()`, `reconcile(id)`, `cancel(id)`, `cancel_all()`, `session(write)`.
 
-CLI: `conduit status | contracts | plan | show | submit | orders | fills | reconcile | cancel | cancel-all`.
+CLI: `conduit status [--json] | contracts | plan [--json] | show [--json] | submit | orders | fills | reconcile | cancel | cancel-all`.
 
 ## Internals (private)
 

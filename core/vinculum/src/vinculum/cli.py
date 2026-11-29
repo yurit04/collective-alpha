@@ -9,6 +9,7 @@ from typing import Annotated
 
 import typer
 from ocular_implant import (
+    check_text,
     count,
     duration,
     et_time,
@@ -82,19 +83,15 @@ def build(
         info = v.build([int(y) for y in years.split(",")] if years else None)
     except FileNotFoundError as exc:
         _fail(str(exc))
-    typer.echo(f"  built {info['rows']:,} rows ({info['years'][0]}-{info['years'][1]}) in {info['seconds']}s")
-    typer.echo(f"  CIKs: {info['cik_status']}")
-    typer.echo(f"  basis: {info['basis']}")
-    typer.echo(f"  penny ADRs withheld: {info['penny_adr_days']:,} security-days")
+    del info                                         # build.json holds it all; status reads it back
+    typer.echo("\n".join(table(_status_rows(v.status()), terminal_width())))
 
 
 @app.command()
 def check() -> None:
     """Known market caps, class handling, top companies, agreement with Massive, coverage."""
     results = _vinculum().check()
-    for name, ok, detail in results:
-        typer.secho(f"  {'pass' if ok else 'FAIL'}    {name}  ({detail})",
-                    fg=None if ok else typer.colors.RED)
+    typer.echo(check_text(results, terminal_width()))
     if not all(ok for _, ok, _ in results):
         raise typer.Exit(1)
 

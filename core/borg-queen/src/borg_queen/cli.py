@@ -7,7 +7,7 @@ import sys
 from typing import Annotated
 
 import typer
-from ocular_implant import count, duration, et_time, json_text, table, terminal_width
+from ocular_implant import check_text, count, duration, et_time, json_text, table, terminal_width
 
 app = typer.Typer(help="borg-queen: factor risk model (and, later, portfolio construction).",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -73,7 +73,6 @@ def check() -> None:
     from ._model import RiskModel
 
     results = RiskModel().check()
-    for name, ok, detail in results:
-        typer.secho(f"  {'pass' if ok else 'FAIL'}    {name}  ({detail})", fg=None if ok else typer.colors.RED)
+    typer.echo(check_text(results, terminal_width()))
     if not all(ok for _, ok, _ in results):
         raise typer.Exit(1)

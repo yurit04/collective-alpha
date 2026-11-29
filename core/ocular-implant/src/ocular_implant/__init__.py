@@ -1,6 +1,7 @@
 """ocular-implant: how the collective's CLIs print.
 
 - `table`, `terminal_width`: aligned columns, the last one wrapped to the terminal
+- `check_text`: check results as a table and a passed/failed count
 - `frame_text`: a Polars frame as a plain table (numbers with units, times in ET)
 - `count`, `compact`, `size`, `yes_no`, `duration`: numbers and durations as people read them
 - `et_time`, `ET`: timestamps in US Eastern, to the minute
@@ -13,8 +14,8 @@ from ._frames import frame_text
 from ._jobs import job_rows, job_schedule, job_state
 from ._logging import add_log_file, setup_logging
 from ._numbers import compact, count, size, yes_no
-from ._text import duration, json_text, table, terminal_width
+from ._text import check_text, duration, json_text, table, terminal_width
 from ._time import ET, et_time
 
-__all__ = ["ET", "add_log_file", "compact", "count", "duration", "et_time", "frame_text", "job_rows",
+__all__ = ["ET", "add_log_file", "check_text", "compact", "count", "duration", "et_time", "frame_text", "job_rows",
            "job_schedule", "job_state", "json_text", "setup_logging", "size", "table", "terminal_width", "yes_no"]

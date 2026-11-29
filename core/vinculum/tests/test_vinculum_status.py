@@ -53,3 +53,12 @@ def test_service_status_in_words_and_json(tmp_path, monkeypatch):
     assert lines[4] == "schedule     Tue-Sat at 07:00" and lines[-1].startswith("nightly job  `collective run` runs")
     data = json.loads(CliRunner().invoke(cli.app, ["service", "status", "--json"]).output)
     assert data["installed"] is True and data["times"] == ["07:00"]
+
+
+def test_build_ends_with_the_status_report(monkeypatch):
+    from types import SimpleNamespace
+
+    fake = SimpleNamespace(build=lambda years: dict(INFO), status=lambda: dict(INFO))
+    monkeypatch.setattr(cli, "_vinculum", lambda: fake)
+    lines = CliRunner().invoke(cli.app, ["build"]).output.splitlines()
+    assert lines[0].startswith("root ") and lines[1] == "built         2026-11-28 08:56, took 4m (rewrote 2026-2026)"

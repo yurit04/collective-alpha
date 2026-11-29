@@ -134,3 +134,24 @@ def test_frame_text_keeps_seconds_when_a_time_has_them_and_four_decimals_for_fra
     assert frame_text(pl.DataFrame({"shares": [100.0, -1500.0, None]})).splitlines()[1:] == ["   100", "-1,500", "     -"]
     assert frame_text(pl.DataFrame({"con_id": [265598], "n": [265598]})).splitlines()[1].split() == ["265598", "265,598"]
     assert frame_text(pl.DataFrame({"x": [-0.00001, -2.5]}), decimals={"x": 1}).splitlines()[1:] == [" 0.0", "-2.5"]
+
+
+def test_check_text_counts_and_names_the_failures():
+    from ocular_implant import check_text
+
+    text = check_text([("AAPL market cap ~656B", True, "658.1B"), ("TSM market cap ~2,100B", False, "1.2B"),
+                       ("BRK.B lookup", "skipped", "")])
+    lines = text.splitlines()
+    assert lines[0].split() == ["result", "check", "found"]
+    assert lines[1] == "pass     AAPL market cap ~656B   658.1B" and lines[2].startswith("FAIL     TSM")
+    assert lines[3] == "skipped  BRK.B lookup"
+    assert lines[-1] == "1 passed, 1 failed, 1 skipped (TSM market cap ~2,100B)"
+
+
+def test_table_keeps_no_break_spaces_together_and_prints_them_as_spaces():
+    text = ", ".join(f"{y}\xa0{v:.2f}" for y, v in zip(range(2003, 2027), [3.0] * 24, strict=True))
+    lines = table([("k", "v"), ("levels", text)], width=60)
+    assert all("\xa0" not in line for line in lines) and len(lines) > 2
+    pieces = [x.strip(" ,") for line in lines[1:] for x in line[len("levels  "):].split(", ")]
+    assert len(pieces) == 24 and all(len(x) == 9 and x[4] == " " for x in pieces)    # "2003 3.00"
+    assert table([("k", "v"), ("a", "x\xa0y")]) == ["k  v", "a  x y"]            # no width: spaces too
