@@ -14,6 +14,9 @@ docs/decisions/0008-unimatrix-zero.md.
 | `quantile_weights`, `rank_weights`, `top_n_weights`, `cap_weights` | signal panel -> weights (date, security_id, weight, sector, issuer_market_cap) |
 | `daily_returns(bars, links, calendar, delisting)` | the return panel builder |
 | `summary`, `by_year`, `exposures`, `stats` | analytics on a daily frame / weights; `stats(r)`: ann_return, ann_vol, sharpe, sortino, t_stat, max_drawdown, calmar, max_dd_days, avg_dd_days |
+| `psr(r, benchmark_sr)`, `expected_max_sharpe(trial_srs)`, `deflated_sharpe(r, trial_srs)` | probabilistic and deflated Sharpe ratios (Bailey and Lopez de Prado); per-period Sharpe ratios, stdlib only |
+| `round_to_shares(weights, prices, capital, max_weight, min_position, min_shares_at_max, long_only)` | a small book in whole shares at the signal-date close |
+| `ib_commission(trades, daily, prices, capital, per_share, minimum, max_pct)`, `with_commission(daily, commission)` | IBKR Pro per-share commission on a Backtest's trades, taken from net |
 
 ## Internals (private)
 
@@ -22,7 +25,8 @@ _returns.py    daily returns: successor splice, delisting rows, ADV, vol, Abdi-R
 _weights.py    portfolio builders, orientation by SIGNALS direction, sector neutrality, caps
 _costs.py      CostModel, SpreadFit and SPREAD_FIT (numbers from `adapt calibrate`)
 _engine.py     Engine (period loop: rebalance from drifted weights, hold, borrow), screens, cache
-_analytics.py  statistics, by year, exposures
+_analytics.py  statistics, by year, exposures, PSR / deflated Sharpe
+_shares.py     whole shares, IBKR per-share commission
 ```
 
 Invariants:

@@ -109,3 +109,50 @@ def exposures(weights: pl.DataFrame) -> pl.DataFrame:
                .pivot(on="sector", index="date", values="weight").fill_null(0))
         base = base.join(sec, on="date", how="left")
     return base.sort("date")
+
+
+# ------------------------------------------------------------------ multiple testing
+def _clean(r) -> list[float]:
+    vals = r.to_list() if isinstance(r, pl.Series) else list(r)
+    return [float(x) for x in vals if x is not None and math.isfinite(float(x))]
+
+
+def psr(r, benchmark_sr: float = 0.0) -> float:
+    """Probabilistic Sharpe ratio (Bailey and Lopez de Prado 2012): the probability that the true
+    per-period Sharpe ratio exceeds `benchmark_sr`, given the sample's length, skewness and
+    kurtosis. Both Sharpe ratios are per period (daily for a daily series), not annualized."""
+    from statistics import NormalDist
+
+    a = _clean(r)
+    n = len(a)
+    if n < 3:
+        return float("nan")
+    mean = sum(a) / n
+    m2 = sum((x - mean) ** 2 for x in a) / n
+    if m2 == 0:
+        return float("nan")
+    sd = math.sqrt(m2 * n / (n - 1))
+    sr = mean / sd
+    g3 = sum((x - mean) ** 3 for x in a) / n / m2 ** 1.5
+    g4 = sum((x - mean) ** 4 for x in a) / n / m2 ** 2
+    den = 1 - g3 * sr + (g4 - 1) / 4 * sr ** 2
+    return NormalDist().cdf((sr - benchmark_sr) * math.sqrt(n - 1) / math.sqrt(max(den, 1e-12)))
+
+
+def expected_max_sharpe(trial_srs: list[float]) -> float:
+    """Expected maximum of N per-period Sharpe ratios under the null of no skill, from their
+    variance: sqrt(V) x ((1 - g) Z(1 - 1/N) + g Z(1 - 1/(N e))), g = Euler's constant."""
+    from statistics import NormalDist, variance
+
+    n = len(trial_srs)
+    if n < 2:
+        return 0.0
+    euler, z = 0.5772156649015329, NormalDist().inv_cdf
+    return math.sqrt(variance(trial_srs)) * ((1 - euler) * z(1 - 1 / n) + euler * z(1 - 1 / (n * math.e)))
+
+
+def deflated_sharpe(r, trial_srs: list[float]) -> float:
+    """Deflated Sharpe ratio (Bailey and Lopez de Prado 2014): the PSR of `r` against the Sharpe
+    ratio the best of the trials would show by luck. trial_srs: the per-period Sharpe ratios of
+    every trial tried, this one included."""
+    return psr(r, expected_max_sharpe(trial_srs))
