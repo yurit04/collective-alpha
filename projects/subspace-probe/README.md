@@ -15,7 +15,7 @@ notebooks/
   finra-sensor-array/        FINRA short interest and daily short sale volume
   vinculum/                  the join: checked CIKs, market cap, size universes, fundamentals per security, float and short data
   neural-processor/          the signal library and per-date transforms
-  unimatrix-zero/            factor sorts, information coefficients, backtests with costs
+  unimatrix-zero/            factor sorts, information coefficients, backtests with costs, small books
   borg-queen/                the factor risk model and the cost-aware optimizer
   transwarp-conduit/         execution: order sheets, the simulated broker, reconciliation
   nanoprobe-array/           intraday bars on a session clock, empty bars and halts, auction prices, features, daily intraday summaries
@@ -75,6 +75,7 @@ Re-run a notebook to refresh it after its module changes.
 |---|---|
 | `00_factor_sorts.ipynb` | Monthly quintile sorts of the top 1,000 on value, profitability, accruals, size and momentum with forward returns (successors, delistings); long-short performance, information coefficients, and what look-ahead does |
 | `01_backtests.ipynb` | Long-short quintiles with execution lag and costs, what each assumption changes, value/quality/momentum/combined, long and short legs, exposures, capacity at $10M-$10B, long-only vs SPY |
+| `02_small_books.ipynb` | A $100,000 account: whole shares, IBKR per-share commission, three fixed ETF books, and the probabilistic and deflated Sharpe ratios |
 
 ## borg-queen
 

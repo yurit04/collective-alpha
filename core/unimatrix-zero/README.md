@@ -124,6 +124,27 @@ gives a fixed half-spread in bp. `NO_COSTS` turns everything off.
 `exposures()` gives, per rebalance: the number of long and short names, gross and net weight,
 the size tilt (long minus short weighted log market cap), and the net weight per sector.
 
+## Many trials and small books
+
+- **How many backtests were tried.** `psr(r, benchmark_sr)` is the probability that a return
+  series' true Sharpe ratio beats `benchmark_sr`, given its length, skewness and kurtosis.
+  `deflated_sharpe(r, trial_srs)` sets that benchmark at the Sharpe ratio the best of the
+  trials would show by luck. Pass per-period (daily) Sharpe ratios, not annualized ones.
+- **A real account.** `round_to_shares` turns target weights into whole shares at the
+  signal-date close. It drops positions under a dollar minimum and names too expensive to hold
+  at least a few shares of. `ib_commission` charges IBKR Pro's per-share commission on a
+  backtest's trades ($0.0035 a share, $0.35 minimum, at most 1% of the trade), and
+  `with_commission` takes it from the daily net return. Run the engine with
+  `CostModel(commission_bps=0)` so commission is not charged twice.
+
+```python
+from unimatrix_zero import CostModel, deflated_sharpe, ib_commission, round_to_shares, with_commission
+
+w = round_to_shares(weights, prices, 100_000, max_weight=0.25, min_position=250, min_shares_at_max=2)
+bt = engine.run(w, start, end, costs=CostModel(commission_bps=0, aum=100_000))
+daily = with_commission(bt.daily, ib_commission(bt.trades, bt.daily, prices, 100_000))
+```
+
 ## Speed
 
 A monthly long-short run over 15 years of the top 1,000 takes about 25 s. Most of that is

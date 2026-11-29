@@ -299,3 +299,42 @@ def test_data_warnings_list_held_days_that_look_like_a_missing_split():
     assert bt.data_warnings["security_id"].to_list() == ["A"]          # B is not held
     plain = Engine(vinculum=FakeVinculum(), store=FakeStore()).run(w, market=None)
     assert plain.data_warnings is None                                  # no check available: nothing listed
+
+
+# ------------------------------------------------------------------ PSR / DSR, whole shares, commission
+def test_psr_and_deflated_sharpe():
+    import math
+    import random
+
+    from unimatrix_zero import deflated_sharpe, expected_max_sharpe, psr
+
+    rng = random.Random(5)
+    r = [rng.gauss(0.001, 0.01) for _ in range(2520)]
+    mean = sum(r) / len(r)
+    sd = math.sqrt(sum((x - mean) ** 2 for x in r) / (len(r) - 1))
+    assert psr(r) > 0.9
+    assert psr(r, benchmark_sr=mean / sd) == pytest.approx(0.5, abs=0.01)
+    trials = [mean / sd, mean / sd * 0.5, 0.0]
+    assert expected_max_sharpe(trials) > 0 and expected_max_sharpe([0.1]) == 0.0
+    assert deflated_sharpe(r, trials) < psr(r)
+    assert math.isnan(psr([0.01, 0.01, 0.01]))
+
+
+def test_round_to_shares_and_ib_commission():
+    from datetime import date, timedelta
+
+    from unimatrix_zero import ib_commission, round_to_shares, with_commission
+
+    d = date(2020, 1, 31)
+    w = pl.DataFrame({"date": [d] * 4, "security_id": list("ABCD"), "weight": [0.02, -0.02, 0.0015, 0.02]})
+    px = pl.DataFrame({"security_id": list("ABCD"), "date": [d - timedelta(days=1)] * 4,
+                       "raw_close": [33.0, 50.0, 10.0, 1500.0]})
+    out = {r["security_id"]: r for r in round_to_shares(w, px, 100_000, 0.02, 250, 2).iter_rows(named=True)}
+    assert out["A"]["shares"] == 61 and out["B"]["shares"] == -40 and "C" not in out and "D" not in out
+    t = pl.DataFrame({"date": [d] * 3, "security_id": list("ABC"), "before": [0.0, 0.0, 0.0],
+                      "after": [0.02, 0.0005, 0.0001]})
+    daily = pl.DataFrame({"date": [d], "nav": [1.0], "net": [0.001]})
+    px2 = pl.DataFrame({"security_id": list("ABC"), "date": [d] * 3, "raw_close": [20.0, 50.0, 2.0]})
+    c = ib_commission(t, daily, px2, 100_000)
+    assert c["orders"][0] == 3 and c["commission"][0] == pytest.approx(0.35 + 0.35 + 0.10)
+    assert with_commission(daily, c)["net"][0] == pytest.approx(0.001 - 0.80 / 100_000)

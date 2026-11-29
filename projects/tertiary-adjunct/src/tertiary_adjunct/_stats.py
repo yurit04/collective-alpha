@@ -1,5 +1,5 @@
-"""Statistics on daily returns: Sharpe, information ratio, drawdowns, and the probabilistic and
-deflated Sharpe ratios (Bailey and Lopez de Prado 2012, 2014)."""
+"""Statistics on daily returns: Sharpe, information ratio, drawdowns. The probabilistic and
+deflated Sharpe ratios come from unimatrix-zero (re-exported here)."""
 
 from __future__ import annotations
 
@@ -7,10 +7,11 @@ import math
 
 import numpy as np
 import polars as pl
-from scipy.stats import kurtosis, norm, skew
+from unimatrix_zero import deflated_sharpe, expected_max_sharpe, psr
 
 DAYS = 252
-EULER = 0.5772156649015329
+__all__ = ["DAYS", "ann_return", "deflated_sharpe", "expected_max_sharpe", "figures", "max_drawdown", "psr",
+           "relative_drawdown", "sharpe"]
 
 
 def _arr(r) -> np.ndarray:
@@ -43,35 +44,6 @@ def relative_drawdown(r, bench) -> float:
     a, b = _arr(r), _arr(bench)
     v = np.cumprod(1 + a) / np.cumprod(1 + b)
     return float((v / np.maximum.accumulate(v) - 1).min()) if len(a) else float("nan")
-
-
-def psr(r, benchmark_sr: float = 0.0) -> float:
-    """Probabilistic Sharpe ratio: P(true per-period Sharpe > benchmark_sr) given the sample's
-    length, skewness and kurtosis (per-period, not annualized, Sharpe ratios)."""
-    a = _arr(r)
-    n = len(a)
-    if n < 3:
-        return float("nan")
-    sr = sharpe(a, annualize=False)
-    g3, g4 = float(skew(a)), float(kurtosis(a, fisher=False))
-    den = 1 - g3 * sr + (g4 - 1) / 4 * sr ** 2
-    return float(norm.cdf((sr - benchmark_sr) * math.sqrt(n - 1) / math.sqrt(max(den, 1e-12))))
-
-
-def expected_max_sharpe(trial_srs: list[float]) -> float:
-    """Expected maximum of N per-period Sharpe ratios under the null of no skill, from their
-    variance: sqrt(V) x ((1 - g) Z(1 - 1/N) + g Z(1 - 1/(N e)))."""
-    n = len(trial_srs)
-    if n < 2:
-        return 0.0
-    v = float(np.var(trial_srs, ddof=1))
-    return math.sqrt(v) * ((1 - EULER) * norm.ppf(1 - 1 / n) + EULER * norm.ppf(1 - 1 / (n * math.e)))
-
-
-def deflated_sharpe(r, trial_srs: list[float]) -> float:
-    """Deflated Sharpe ratio: the PSR of `r` against the Sharpe the best of the trials would show
-    by luck. trial_srs: per-period Sharpe ratios of every trial, this one included."""
-    return psr(r, expected_max_sharpe(trial_srs))
 
 
 def figures(daily: pl.DataFrame, market: pl.DataFrame | None = None, col: str = "net") -> dict:
