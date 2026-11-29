@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from ._text import json_text, table
+from ocular_implant import et_time, json_text, table
 
 ET = ZoneInfo("America/New_York")
 STATES = ("ok", "stale", "info", "missing")
@@ -47,20 +47,6 @@ def _iso(d: Any) -> str | None:
     if isinstance(d, datetime):
         return d.astimezone(UTC).isoformat(timespec="minutes")
     return str(d)[:10] if not isinstance(d, date) else d.isoformat()
-
-
-def _et(value: Any) -> str:
-    """A stored timestamp (ISO with an offset) as people read it: ET, to the minute. Anything
-    else (a date, a missing value) comes back as it is, or "-"."""
-    if value is None or value == "":
-        return "-"
-    try:
-        t = datetime.fromisoformat(str(value)) if "T" in str(value) else None
-    except ValueError:
-        t = None
-    if t is None or t.tzinfo is None:
-        return str(value)
-    return t.astimezone(ET).strftime("%Y-%m-%d %H:%M")
 
 
 def _date(s: Any) -> date | None:
@@ -139,7 +125,7 @@ def edgar_checks(edgar, today: date) -> list[Check]:
     expected = today - timedelta(days=EDGAR_SYNC_SLACK_DAYS)
     out = [Check("edgar", "facts", _vs(through, expected), _iso(through), f"{_iso(expected)} or later",
                  f"{st.get('companies', 0):,} companies, bulk {str(st.get('bulk_loaded_at', ''))[:10]}, "
-                 f"last sync {_et(st.get('last_sync'))}")]
+                 f"last sync {et_time(st.get('last_sync'))}")]
     cur = st.get("series_current")
     out.append(Check("edgar", "series", "ok" if cur else "stale", None, "built from the current facts",
                      "materialized series current" if cur else "rebuild pending (`cortical series`)"))
@@ -165,7 +151,7 @@ def finra_checks(finra, today: date, expected_session: date) -> list[Check]:
 def vinculum_checks(v, expected_session: date) -> list[Check]:
     st = v.status()
     through = _date(st.get("through"))
-    built = _et(st.get("built_at"))
+    built = et_time(st.get("built_at"))
     return [Check("vinculum", "market_cap", _vs(through, expected_session), _iso(through), _iso(expected_session),
                   f"built {built}, {st.get('rows', 0):,} rows" if through else "not built (`vinculum build`)")]
 
@@ -178,7 +164,7 @@ def nanoprobe_checks(probe, expected_session: date) -> list[Check]:
     if not st.get("built_at"):
         return [Check("nanoprobe", "summaries", "missing", detail="not built (`nanoprobe build`)")]
     last = _date(st.get("last_date"))
-    detail = f"built {_et(st.get('built_at'))}, {st.get('years', 0)} years, {st.get('rows', 0):,} rows"
+    detail = f"built {et_time(st.get('built_at'))}, {st.get('years', 0)} years, {st.get('rows', 0):,} rows"
     if st.get("behind"):
         detail += f"; behind the minute bars ({st.get('minute_bars_last')})"
     return [Check("nanoprobe", "summaries", _vs(last, expected_session), _iso(last), _iso(expected_session), detail)]
@@ -192,7 +178,7 @@ def risk_checks(risk, today: date) -> list[Check]:
     last = _date(st.get("last_month"))
     expected = today - timedelta(days=RISK_MODEL_MAX_DAYS)
     return [Check("borg-queen", "risk_model", _vs(last, expected), _iso(last), f"{_iso(expected)} or later",
-                  f"built {_et(st.get('built_at'))}, {st.get('days', 0):,} days of factor returns")]
+                  f"built {et_time(st.get('built_at'))}, {st.get('days', 0):,} days of factor returns")]
 
 
 # ---------------------------------------------------------------------------- execution
@@ -398,7 +384,7 @@ def render(checks: list[Check], now: datetime | None = None, width: int | None =
     rows, previous = [("source", "check", "state", "last", "expected", "detail")], None
     for c in checks:
         rows.append(("" if c.source == previous else c.source, c.name, c.state,
-                     _et(c.last), _et(c.expected), c.detail))
+                     et_time(c.last), et_time(c.expected), c.detail))
         previous = c.source
     lines = table(rows, width)
     bad = [c for c in checks if c.state in ("stale", "missing")]

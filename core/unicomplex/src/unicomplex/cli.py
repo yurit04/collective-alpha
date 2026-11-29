@@ -3,14 +3,12 @@
 
 from __future__ import annotations
 
-import shutil
-import sys
 from typing import Annotated
 
 import typer
+from ocular_implant import json_text, table, terminal_width
 
 from ._checks import collect, render, to_json
-from ._text import json_text
 
 app = typer.Typer(help="unicomplex: orchestration for the collective.", no_args_is_help=True,
                   pretty_exceptions_show_locals=False)
@@ -32,11 +30,6 @@ def main() -> None:
     """`status` only reads; `run` starts each package's own sync and build commands in order."""
 
 
-def _terminal_width() -> int | None:
-    """The terminal's width; None when the output is piped (rows then stay on one line)."""
-    return shutil.get_terminal_size().columns if sys.stdout.isatty() else None
-
-
 @app.command()
 def status(
     as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
@@ -44,7 +37,7 @@ def status(
     """How fresh each store is against the nightly schedule. Exit code 1 when anything is
     stale or missing, so a cron job or a shell prompt can use it."""
     checks = collect()
-    typer.echo(to_json(checks) if as_json else render(checks, width=_terminal_width()))
+    typer.echo(to_json(checks) if as_json else render(checks, width=terminal_width()))
     if any(c.state in ("stale", "missing") for c in checks):
         raise typer.Exit(1)
 
@@ -74,7 +67,7 @@ def run(
     if res.status == "dry-run":
         from ._runner import render_dry_run
 
-        typer.echo(render_dry_run(res, runner.root, _terminal_width()))
+        typer.echo(render_dry_run(res, runner.root, terminal_width()))
     elif res.status in ("skipped", "locked"):
         typer.echo(res.detail)
     else:
@@ -102,7 +95,7 @@ def runs(
         return
     from ._runner import render_runs
 
-    typer.echo(render_runs(rows, _terminal_width()))
+    typer.echo(render_runs(rows, terminal_width()))
 
 
 @app.command()
@@ -125,8 +118,6 @@ def roots(
         for row in rows:
             typer.echo("\t".join(row))
         return
-    from ._text import table
-
     typer.echo("\n".join(table([("store", "kind", "variable", "path"), *rows])))
 
 
@@ -149,7 +140,7 @@ def service_install(
                 + (f", after removing the old schedules: {', '.join(removed)}" if removed else ""),
                 fg=typer.colors.GREEN)
     typer.echo("")
-    typer.echo(_services.render_status(_services.status(s), _terminal_width()))
+    typer.echo(_services.render_status(_services.status(s), terminal_width()))
 
 
 @service_app.command("remove")
@@ -171,7 +162,7 @@ def service_status(
     from ._config import load_settings
 
     info = _services.status(load_settings())
-    typer.echo(json_text(info) if as_json else _services.render_status(info, _terminal_width()))
+    typer.echo(json_text(info) if as_json else _services.render_status(info, terminal_width()))
 
 
 if __name__ == "__main__":

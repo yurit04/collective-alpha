@@ -1,0 +1,98 @@
+"""Tables, numbers, times, frames and the logging setup."""
+
+import logging
+from datetime import UTC, date, datetime
+
+import polars as pl
+from ocular_implant import (
+    compact,
+    count,
+    duration,
+    et_time,
+    frame_text,
+    json_text,
+    setup_logging,
+    size,
+    table,
+    yes_no,
+)
+
+
+def test_table_aligns_wraps_the_last_column_and_right_aligns_numbers():
+    rows = [("step", "took", "what it does"), ("massive", "3m", "bars " * 20), ("edgar", "12m", "facts")]
+    lines = table(rows, width=60, right=[1])
+    assert lines[0] == "step     took  what it does"
+    assert lines[1].startswith("massive    3m  bars") and lines[-1] == "edgar     12m  facts"
+    assert all(line.startswith(" " * 15 + "bars") for line in lines[2:-1]) and len(lines) > 4
+    assert all(len(line) <= 60 for line in lines)
+    assert table(rows)[1].endswith("bars")                         # no width: one line per row
+    assert table([("a", "n"), ("x", "5"), ("y", "12")], right=[1]) == ["a   n", "x   5", "y  12"]
+
+
+def test_numbers_read_with_units():
+    assert count(49679476) == "49,679,476" and count(1234.6) == "1,235" and count(None) == "-"
+    assert compact(14_532_000_000) == "14.5B" and compact(391_040_000_000) == "391B"
+    assert compact(3.91e12, money=True) == "$3.91T" and compact(-1_204_000, money=True) == "-$1.20M"
+    assert compact(999_600) == "1.00M" and compact(950) == "950" and compact(0.04571) == "0.0457"
+    assert compact(float("nan")) == "-" and compact(0) == "0"
+    assert size(103_543_722) == "98.7 MB" and size(512) == "512 B" and size(None) == "-"
+    assert yes_no(True) == "yes" and yes_no(False) == "no" and yes_no(None) == "-"
+    assert duration(45) == "45s" and duration(720) == "12m" and duration(3900) == "1h05m"
+
+
+def test_times_read_in_et_to_the_minute():
+    assert et_time("2026-11-28T13:56:41+00:00") == "2026-11-28 08:56"
+    assert et_time("Wed, 11 Nov 2026 04:28:57 GMT") == "2026-11-10 23:28"
+    assert et_time(datetime(2026, 7, 1, 12, 0, tzinfo=UTC)) == "2026-07-01 08:00"   # EDT
+    assert et_time(datetime(2026, 7, 1, 12, 0)) == "2026-07-01 08:00"                # naive = UTC
+    assert et_time(date(2026, 11, 27)) == "2026-11-27" and et_time("2026-11-27") == "2026-11-27"
+    assert et_time("running") == "running" and et_time(None) == "-"
+    assert et_time("2026-11-28T13:56") == "2026-11-28T13:56"                         # no zone: as is
+
+
+def test_frame_text_formats_by_type_and_says_what_it_leaves_out():
+    df = pl.DataFrame({
+        "date": [date(2026, 11, d) for d in (24, 25, 27)],
+        "ticker": ["AAPL", "AAPL", None],
+        "shares": [1.4532e10, 1.4703e10, None],
+        "close": [354.07, 355.58, 358.54],
+        "ret": [-0.006546, 0.000614, 0.002596],
+        "volume": [41_270_000, 54_285_000, 22_684_000],
+        "primary": [True, True, False],
+        "at": [datetime(2026, 11, 24, 21, 0, tzinfo=UTC)] * 3,
+        "cap": [5.1e12, 5.2e12, 5.3e12],
+    })
+    lines = frame_text(df, money={"cap"}).splitlines()
+    assert lines[0].split() == df.columns
+    assert lines[1].split() == ["2026-11-24", "AAPL", "14.5B", "354.07", "-0.0065", "41,270,000", "yes",
+                                "2026-11-24", "16:00", "$5.10T"]
+    assert lines[3].split()[1:3] == ["-", "-"]                    # nulls
+    assert lines[1].index("354.07") + len("354.07") == lines[3].index("358.54") + len("358.54")  # right-aligned
+    assert not any("shape" in line or "f64" in line for line in lines)
+
+    cut = frame_text(df, rows=2).splitlines()
+    assert len(cut) == 5 and cut[1].startswith("2026-11-25") and cut[-1] == "3 rows; showing the last 2"
+    assert frame_text(df, rows=2, last=False).splitlines()[1].startswith("2026-11-24")
+
+    narrow = frame_text(df, width=60).splitlines()
+    assert all(len(line) <= 60 for line in narrow[:-2])
+    assert narrow[-1].startswith("not shown (too wide): ") and narrow[-1].endswith("cap")
+    assert frame_text(df.head(0)) == "no rows"
+    assert frame_text(pl.DataFrame({"x": [0.5]}), decimals={"x": 1}).splitlines()[1] == "0.5"
+
+
+def test_json_text_writes_dates_as_text():
+    assert json_text({"built": date(2026, 11, 28), "days": (1, 2)}) == '{\n  "built": "2026-11-28",\n  "days": [1, 2]\n}'
+
+
+def test_setup_logging_shows_the_level_only_off_info(tmp_path, capsys):
+    log = setup_logging("ocular_test_pkg", log_file=tmp_path / "logs" / "pkg.log")
+    log.info("bars_day: 1 day(s) to fetch")
+    log.warning("news: slow")
+    err = capsys.readouterr().err.splitlines()
+    assert err[0][8:] == " bars_day: 1 day(s) to fetch" and err[1][8:] == " WARNING news: slow"
+    written = (tmp_path / "logs" / "pkg.log").read_text()
+    assert "INFO    ocular_test_pkg bars_day" in written and "WARNING ocular_test_pkg news" in written
+    assert setup_logging("ocular_test_pkg", verbose=True).level == logging.DEBUG
+    assert len(log.handlers) == 2                                 # a second call adds nothing
+    assert len(setup_logging("ocular_test_nofile", log_file=tmp_path / "f" / "\0bad").handlers) == 1

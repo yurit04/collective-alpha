@@ -40,8 +40,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any
 
+from ocular_implant import duration, table
+
 from ._config import Settings, load_settings
-from ._text import duration, table
 
 
 @dataclass(frozen=True)

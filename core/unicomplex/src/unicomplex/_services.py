@@ -26,6 +26,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from ocular_implant import table
+
 from ._config import ENV_ROOT, Settings
 from ._runner import executable
 
@@ -191,8 +193,6 @@ def _days(weekdays: list[int]) -> str:
 
 def render_status(info: dict[str, Any], width: int | None = None) -> str:
     """`status()` as labelled lines, with what to do when something is off."""
-    from ._text import table
-
     if not info["installed"]:
         rows = [("job", LABEL), ("installed", "no (`collective service install` installs it)")]
     else:

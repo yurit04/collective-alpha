@@ -21,6 +21,7 @@ members = [
     "massive-subspace-stream",
     "nanoprobe-array",
     "neural-processor",
+    "ocular-implant",
     "species-designation",
     "subspace-probe",
     "tactical-cube",
@@ -1979,6 +1980,17 @@ wheels = [
 ]
 
 [[package]]
+name = "ocular-implant"
+version = "0.1.0"
+source = { editable = "core/ocular-implant" }
+dependencies = [
+    { name = "polars" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "polars", specifier = ">=1.0" }]
+
+[[package]]
 name = "orjson"
 version = "3.13.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3115,6 +3127,7 @@ dependencies = [
     { name = "matplotlib" },
     { name = "nanoprobe-array" },
     { name = "neural-processor" },
+    { name = "ocular-implant" },
     { name = "tactical-cube" },
     { name = "transwarp-conduit" },
     { name = "unicomplex" },
@@ -3133,6 +3146,7 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "nanoprobe-array", editable = "core/nanoprobe-array" },
     { name = "neural-processor", editable = "core/neural-processor" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "tactical-cube", editable = "core/tactical-cube" },
     { name = "transwarp-conduit", editable = "core/transwarp-conduit" },
     { name = "unicomplex", editable = "core/unicomplex" },
@@ -3372,6 +3386,7 @@ dependencies = [
     { name = "finra-sensor-array" },
     { name = "massive-subspace-stream" },
     { name = "nanoprobe-array" },
+    { name = "ocular-implant" },
     { name = "polars" },
     { name = "transwarp-conduit" },
     { name = "typer" },
@@ -3386,6 +3401,7 @@ requires-dist = [
     { name = "finra-sensor-array", editable = "core/finra-sensor-array" },
     { name = "massive-subspace-stream", editable = "core/massive-subspace-stream" },
     { name = "nanoprobe-array", editable = "core/nanoprobe-array" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "polars", specifier = ">=1.0" },
     { name = "transwarp-conduit", editable = "core/transwarp-conduit" },
     { name = "typer", specifier = ">=0.12" },

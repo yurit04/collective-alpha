@@ -1,8 +1,8 @@
-"""The CLI's text helpers: the --json layout keeps the data and puts short plain lists on one line."""
+"""json_text: the --json layout keeps the data and puts short plain lists on one line."""
 
 import json
 
-from unicomplex._text import json_text
+from ocular_implant import json_text
 
 
 def test_json_text_is_the_same_data_with_short_plain_lists_on_one_line():

@@ -1,0 +1,18 @@
+"""ocular-implant: how the collective's CLIs print.
+
+- `table`, `terminal_width`: aligned columns, the last one wrapped to the terminal
+- `frame_text`: a Polars frame as a plain table (numbers with units, times in ET)
+- `count`, `compact`, `size`, `yes_no`, `duration`: numbers and durations as people read them
+- `et_time`, `ET`: timestamps in US Eastern, to the minute
+- `json_text`: the `--json` layout (indent 2, short plain lists on one line)
+- `setup_logging`, `add_log_file`: short terminal lines, full log files
+"""
+
+from ._frames import frame_text
+from ._logging import add_log_file, setup_logging
+from ._numbers import compact, count, size, yes_no
+from ._text import duration, json_text, table, terminal_width
+from ._time import ET, et_time
+
+__all__ = ["ET", "add_log_file", "compact", "count", "duration", "et_time", "frame_text", "json_text",
+           "setup_logging", "size", "table", "terminal_width", "yes_no"]

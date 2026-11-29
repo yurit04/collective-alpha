@@ -1,0 +1,32 @@
+# ocular-implant (core, depends on nothing in the repo)
+
+How the collective's CLIs print: tables, frames, numbers, times, `--json`, logging.
+User docs: README.md in this folder. Design: docs/decisions/0019-ocular-implant.md.
+
+## Public API (`from ocular_implant import ...`)
+
+| Name | Use |
+|---|---|
+| `table(rows, width=None, right=())` -> list[str] | aligned lines (first row = header); `right`: right-aligned column positions; with `width` the last column wraps (never between a date and its time); a right-aligned last column never wraps |
+| `terminal_width()` | columns of the terminal; None when stdout is not a tty (pass it as `width`) |
+| `frame_text(df, rows=20, width=None, *, last=True, money=(), decimals=None)` -> str | a Polars frame as a table: ints `count`, floats >= 1e6 `compact` (`$` for `money` columns), else 2 decimals (4 for a column under 1; `decimals` per column), bools yes/no, aware datetimes ET, nulls `-`, numbers right-aligned; more than `rows`: last/first `rows` plus a note; with `width` the columns that do not fit are dropped and named; an empty frame is "no rows" |
+| `count(n)`, `compact(x, money=False)`, `size(bytes)`, `yes_no(x)`, `duration(seconds)` | `49,679,476`; `14.5B`/`$3.91T`; `98.7 MB` (1024-based); `yes`/`no`; `45s`/`12m`/`1h05m`; missing -> `-` |
+| `et_time(value)`, `ET` | aware datetime / ISO with offset / HTTP date -> `2026-11-28 08:56` (US Eastern); naive datetime = UTC; naive ISO strings, dates and other text unchanged |
+| `json_text(value, line=100)` | `--json` layout: indent 2, lists of plain values on one line when they fit; `default=str` (dates as text) |
+| `setup_logging(name, verbose=False, log_file=None)`, `add_log_file(logger, path)` | the package logger to stderr as `HH:MM:SS message` (level shown only when not INFO) and in full (`asctime levelname name message`) to a file; a file that cannot be opened is skipped; a second call only sets the level |
+
+## Internals (private)
+
+```
+_text.py      table, terminal_width, duration, json_text
+_numbers.py   count, compact, size, yes_no
+_time.py      ET, et_time
+_frames.py    frame_text
+_logging.py   setup_logging, add_log_file
+```
+
+Rules:
+- Human output only: formatting never changes data. `--json` stays the machine format; anything
+  a script reads (e.g. `collective roots --tsv`) keeps its own fixed layout.
+- No dependencies inside the repo, so any package (core or project) can declare this one.
+- Times on screen are ET; the stores and `--json` keep UTC.

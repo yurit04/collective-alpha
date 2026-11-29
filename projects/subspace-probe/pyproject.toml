@@ -17,6 +17,7 @@ dependencies = [
     "nanoprobe-array",
     "tactical-cube",
     "adaptation-matrix",
+    "ocular-implant",
     "matplotlib>=3.9",
     "ipykernel>=6.29",
 ]
@@ -34,6 +35,7 @@ unicomplex = { workspace = true }
 nanoprobe-array = { workspace = true }
 tactical-cube = { workspace = true }
 adaptation-matrix = { workspace = true }
+ocular-implant = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

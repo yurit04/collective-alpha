@@ -33,6 +33,7 @@ flowchart LR
     vinculum --> adaptation[adaptation-matrix]
     unimatrix --> adaptation
     adaptation --> unicomplex
+    ocular[ocular-implant] --> unicomplex
 ```
 
 <sub>An arrow points from a package to one that depends on it. Indirect dependencies are left
@@ -51,6 +52,7 @@ out; `uv run python tools/check_architecture.py --graph` prints the full graph.<
 | [`nanoprobe-array`](core/nanoprobe-array/README.md) | `nanoprobe` | Intraday: minute bars resampled on a session clock with gap rules, auction prices, per-bar features, daily intraday summaries since 2003 |
 | [`tactical-cube`](core/tactical-cube/README.md) | | Intraday backtests: lagged VWAP and auction fills, participation caps, flat-by times or overnight holds, intraday costs, a look-ahead check |
 | [`adaptation-matrix`](core/adaptation-matrix/README.md) | `adapt` | Transaction costs from trades and NBBO quotes: spreads, realized spread and price impact, the close against the quote, by minute and day; an archive measured before a smaller plan loses the data, and the fits behind the backtesters' cost models |
+| [`ocular-implant`](core/ocular-implant/README.md) | | How the CLIs print: aligned tables, frames with numbers in units (14.5B, $3.91T), times in ET, readable `--json`, one logging setup |
 | [`unicomplex`](core/unicomplex/README.md) | `collective` | Orchestration: `collective run`, every nightly sync and build in order under one lock and log (one launchd job, with same-day catch-ups); `collective status`, a read-only freshness report; `collective roots`, where every store lives |
 
 Projects:
