@@ -5,6 +5,8 @@ nothing here writes or connects to a broker. A store that is missing or unreadab
 from __future__ import annotations
 
 import json
+import re
+import textwrap
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -46,6 +48,20 @@ def _iso(d: Any) -> str | None:
     if isinstance(d, datetime):
         return d.astimezone(UTC).isoformat(timespec="minutes")
     return str(d)[:10] if not isinstance(d, date) else d.isoformat()
+
+
+def _et(value: Any) -> str:
+    """A stored timestamp (ISO with an offset) as people read it: ET, to the minute. Anything
+    else (a date, a missing value) comes back as it is, or "-"."""
+    if value is None or value == "":
+        return "-"
+    try:
+        t = datetime.fromisoformat(str(value)) if "T" in str(value) else None
+    except ValueError:
+        t = None
+    if t is None or t.tzinfo is None:
+        return str(value)
+    return t.astimezone(ET).strftime("%Y-%m-%d %H:%M")
 
 
 def _date(s: Any) -> date | None:
@@ -95,18 +111,19 @@ def massive_checks(store, today: date, now: datetime) -> list[Check]:
     st = store.stream_status()
     ls = st.get("last_status") or {}
     last_msg = ls.get("last_message_at")
+    last_at = datetime.fromisoformat(last_msg) if last_msg else None
     if not st.get("running"):
-        out.append(Check("massive", "stream", "stale", _iso(last_msg), "running",
+        out.append(Check("massive", "stream", "stale", _iso(last_at), "running",
                          "stream service not running (`subspace stream status`)"))
     else:
         age = None
         if last_msg:
-            age = (now - datetime.fromisoformat(last_msg)).total_seconds() / 60
+            age = (now - last_at).total_seconds() / 60
         quiet = age is not None and age > STREAM_QUIET_MINUTES and _market_open(now)
         detail = f"pid {st.get('pid')}, connected={ls.get('connected')}"
         if ls.get("last_error"):
             detail += f", last error: {str(ls['last_error'])[:60]}"
-        out.append(Check("massive", "stream", "stale" if quiet else "ok", _iso(last_msg), "running", detail))
+        out.append(Check("massive", "stream", "stale" if quiet else "ok", _iso(last_at), "running", detail))
     return out
 
 
@@ -123,7 +140,7 @@ def edgar_checks(edgar, today: date) -> list[Check]:
     expected = today - timedelta(days=EDGAR_SYNC_SLACK_DAYS)
     out = [Check("edgar", "facts", _vs(through, expected), _iso(through), f"{_iso(expected)} or later",
                  f"{st.get('companies', 0):,} companies, bulk {str(st.get('bulk_loaded_at', ''))[:10]}, "
-                 f"last sync {str(st.get('last_sync', ''))[:16]}")]
+                 f"last sync {_et(st.get('last_sync'))}")]
     cur = st.get("series_current")
     out.append(Check("edgar", "series", "ok" if cur else "stale", None, "built from the current facts",
                      "materialized series current" if cur else "rebuild pending (`cortical series`)"))
@@ -149,7 +166,7 @@ def finra_checks(finra, today: date, expected_session: date) -> list[Check]:
 def vinculum_checks(v, expected_session: date) -> list[Check]:
     st = v.status()
     through = _date(st.get("through"))
-    built = str(st.get("built_at", ""))[:16]
+    built = _et(st.get("built_at"))
     return [Check("vinculum", "market_cap", _vs(through, expected_session), _iso(through), _iso(expected_session),
                   f"built {built}, {st.get('rows', 0):,} rows" if through else "not built (`vinculum build`)")]
 
@@ -162,7 +179,7 @@ def nanoprobe_checks(probe, expected_session: date) -> list[Check]:
     if not st.get("built_at"):
         return [Check("nanoprobe", "summaries", "missing", detail="not built (`nanoprobe build`)")]
     last = _date(st.get("last_date"))
-    detail = f"built {str(st.get('built_at', ''))[:16]}, {st.get('years', 0)} years, {st.get('rows', 0):,} rows"
+    detail = f"built {_et(st.get('built_at'))}, {st.get('years', 0)} years, {st.get('rows', 0):,} rows"
     if st.get("behind"):
         detail += f"; behind the minute bars ({st.get('minute_bars_last')})"
     return [Check("nanoprobe", "summaries", _vs(last, expected_session), _iso(last), _iso(expected_session), detail)]
@@ -176,7 +193,7 @@ def risk_checks(risk, today: date) -> list[Check]:
     last = _date(st.get("last_month"))
     expected = today - timedelta(days=RISK_MODEL_MAX_DAYS)
     return [Check("borg-queen", "risk_model", _vs(last, expected), _iso(last), f"{_iso(expected)} or later",
-                  f"built {str(st.get('built_at', ''))[:16]}, {st.get('days', 0):,} days of factor returns")]
+                  f"built {_et(st.get('built_at'))}, {st.get('days', 0):,} days of factor returns")]
 
 
 # ---------------------------------------------------------------------------- execution
@@ -375,18 +392,33 @@ def collect(massive=None, edgar=None, finra=None, vinculum=None, risk=None, cond
     return checks
 
 
-def render(checks: list[Check], now: datetime | None = None) -> str:
-    """A fixed-width table, one check per line, with a one-line verdict."""
+def render(checks: list[Check], now: datetime | None = None, width: int | None = None) -> str:
+    """A fixed-width table, one check per row, with a one-line verdict. Each source is named on
+    its first row only; with a `width` (the terminal's), the detail column wraps inside it."""
     now = now or datetime.now(UTC)
-    rows = [("source", "check", "state", "last", "expected", "detail")]
-    rows += [(c.source, c.name, c.state, c.last or "-", c.expected or "-", c.detail) for c in checks]
+    rows, previous = [("source", "check", "state", "last", "expected", "detail")], None
+    for c in checks:
+        rows.append(("" if c.source == previous else c.source, c.name, c.state,
+                     _et(c.last), _et(c.expected), c.detail))
+        previous = c.source
     widths = [max(len(r[i]) for r in rows) for i in range(5)]
-    lines = ["  ".join(str(v).ljust(widths[i]) for i, v in enumerate(r[:5])) + "  " + r[5] for r in rows]
+    indent = sum(widths) + 2 * len(widths)
+    room = (width - indent) if width else 0
+    lines = []
+    for r in rows:
+        head = "  ".join(v.ljust(widths[i]) for i, v in enumerate(r[:5])) + "  "
+        if room >= 30:  # wrap at spaces, but never between a date and its time
+            glued = re.sub(r"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})", "\\1\0\\2", r[5])
+            detail = [d.replace("\0", " ") for d in textwrap.wrap(glued, room, break_on_hyphens=False)]
+        else:
+            detail = [r[5]]
+        lines.append((head + (detail[0] if detail else "")).rstrip())
+        lines += [" " * indent + more for more in detail[1:]]
     bad = [c for c in checks if c.state in ("stale", "missing")]
     verdict = (f"{len(bad)} check(s) need attention: " + ", ".join(f"{c.source}/{c.name}" for c in bad)
                if bad else "everything is as fresh as the schedule allows")
     stamp = now.astimezone(ET).strftime("%Y-%m-%d %H:%M ET")
-    return "\n".join([f"collective status at {stamp}", *lines, verdict])
+    return "\n".join([f"collective status at {stamp}", "", *lines, "", verdict])
 
 
 def to_json(checks: list[Check]) -> str:

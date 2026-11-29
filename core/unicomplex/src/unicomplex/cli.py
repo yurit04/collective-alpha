@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import sys
 from typing import Annotated
 
 import typer
@@ -37,7 +39,8 @@ def status(
     """How fresh each store is against the nightly schedule. Exit code 1 when anything is
     stale or missing, so a cron job or a shell prompt can use it."""
     checks = collect()
-    typer.echo(to_json(checks) if as_json else render(checks))
+    width = shutil.get_terminal_size().columns if sys.stdout.isatty() else None
+    typer.echo(to_json(checks) if as_json else render(checks, width=width))
     if any(c.state in ("stale", "missing") for c in checks):
         raise typer.Exit(1)
 

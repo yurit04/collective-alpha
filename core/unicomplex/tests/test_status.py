@@ -129,6 +129,23 @@ def test_everything_fresh(tmp_path):
     assert "everything is as fresh" in text and "collective status at 2026-11-04 10:00 ET" in text
 
 
+def test_render_names_each_source_once_shows_et_and_wraps_details():
+    checks = [Check("vinculum", "market_cap", "ok", "2026-11-03", "2026-11-03",
+                    "built 2026-11-04 09:56, " + "a long detail " * 8),
+              Check("vinculum", "other", "stale", "2026-11-04T14:05+00:00", "2026-11-04T11:30+00:00", "x")]
+    lines = render(checks, NOW, width=100).splitlines()
+    assert lines[1] == "" and lines[2].split()[:3] == ["source", "check", "state"]
+    rows = lines[3:-2]
+    assert rows[0].startswith("vinculum  market_cap") and all(len(r) <= 100 for r in rows)
+    detail_at = rows[0].index("built")
+    assert all(r[:detail_at].strip() == "" for r in rows[1:-1])   # wrapped under the detail column
+    assert "2026-11-04 09:56" in rows[0] or "2026-11-04 09:56" in rows[1]
+    assert rows[-1].startswith(" " * len("vinculum")) and "2026-11-04 09:05  2026-11-04 06:30" in rows[-1]
+    assert lines[-1].startswith("1 check(s) need attention: vinculum/other")
+    one_line = render(checks, NOW).splitlines()   # no width (piped output): rows are never wrapped
+    assert len(one_line) == len(checks) + 5
+
+
 def test_stale_and_missing(tmp_path):
     two_days_ago = date(2026, 11, 2)
     c = by_name(_run(massive=FakeMassive(last=two_days_ago, running=False), edgar=FakeEdgar("2026-10-30", current=False),

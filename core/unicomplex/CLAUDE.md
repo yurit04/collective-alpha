@@ -11,7 +11,7 @@ catch-up runs and battery deferral: docs/decisions/0018-catch-up-runs.md.
 |---|---|
 | `collect(massive=None, edgar=None, finra=None, vinculum=None, risk=None, conduit_root=None, now=None, runner=None, nanoprobe=None, adaptation=None)` | every check as `list[Check]`; stores default to each package's configured one (`Nanoprobe` on the same Massive store), `runner` to `Runner()` |
 | `Check` | source, name, state (ok / stale / info / missing), last, expected, detail; `.to_dict()` |
-| `render(checks, now=None)` | the table with a verdict line |
+| `render(checks, now=None, width=None)` | the table with a verdict line: each source named once, times in ET to the minute (`to_json` keeps UTC ISO); with `width` (the CLI passes the terminal's) the detail column wraps inside it |
 | `STATES` | the four states |
 | `Runner(settings=None, steps=STEPS, execute=None, clock=None, sleep=time.sleep, resolve=executable, power=power_source)` | `.run(only, skip, force, dry_run, echo, quiet, scheduled) -> RunResult`, `.plan(only, skip)`, `.history(n)`, `.last(full=True)`, `.running()`, `.todo(now)` (what a scheduled start does: full / catch-up / done), `.day_runs(now)`, `.outstanding(runs)` |
 | `STEPS` / `Step` | the nightly steps in order: name, command, busy_exit, note, timeout_minutes (awake time; 0 = none), needs (earlier steps whose output it reads) |
