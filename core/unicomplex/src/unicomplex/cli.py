@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 import sys
 from typing import Annotated
@@ -11,6 +10,7 @@ from typing import Annotated
 import typer
 
 from ._checks import collect, render, to_json
+from ._text import json_text
 
 app = typer.Typer(help="unicomplex: orchestration for the collective.", no_args_is_help=True,
                   pretty_exceptions_show_locals=False)
@@ -95,7 +95,7 @@ def runs(
 
     rows = Runner().history(n)
     if as_json:
-        typer.echo(json.dumps(rows, indent=1))
+        typer.echo(json_text(rows))
         return
     if not rows:
         typer.echo("no runs recorded yet")
@@ -118,7 +118,7 @@ def roots(
 
     found = all_roots()
     if as_json:
-        typer.echo(json.dumps([r.to_dict() for r in found], indent=1))
+        typer.echo(json_text([r.to_dict() for r in found]))
         return
     rows = [(r.name, r.kind, r.env, str(r.path)) for r in found]
     if tsv:
@@ -170,7 +170,7 @@ def service_status(
     from ._config import load_settings
 
     info = _services.status(load_settings())
-    typer.echo(json.dumps(info, indent=1) if as_json else _services.render_status(info, _terminal_width()))
+    typer.echo(json_text(info) if as_json else _services.render_status(info, _terminal_width()))
 
 
 if __name__ == "__main__":

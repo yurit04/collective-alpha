@@ -4,7 +4,6 @@ nothing here writes or connects to a broker. A store that is missing or unreadab
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -12,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from ._text import table
+from ._text import json_text, table
 
 ET = ZoneInfo("America/New_York")
 STATES = ("ok", "stale", "info", "missing")
@@ -410,4 +409,4 @@ def render(checks: list[Check], now: datetime | None = None, width: int | None =
 
 
 def to_json(checks: list[Check]) -> str:
-    return json.dumps([c.to_dict() for c in checks], indent=1)
+    return json_text([c.to_dict() for c in checks])

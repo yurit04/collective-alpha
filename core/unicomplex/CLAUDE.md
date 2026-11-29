@@ -36,7 +36,7 @@ _runner.py    Step, STEPS, Runner (lock, per-run log, runs.jsonl, busy retries, 
               time limits: StepTimeout, process-group stop, SIGTERM -> interrupted; scheduled
               starts: todo/outstanding, catch-ups, power_source and battery deferral); render_runs(), render_dry_run()
 _roots.py     Root, roots(): each package's data root through its public settings
-_text.py      table(): aligned columns, the last one wrapped to the terminal; duration()
+_text.py      table(): aligned columns, the last one wrapped to the terminal; duration(); json_text(): every --json output (indent 2, short plain lists on one line)
 _notify.py    after_run(): problems after a full run (failed steps, late, stale/missing checks) -> macOS notification
 _services.py  launchd plist (com.collective-alpha.unicomplex.nightly, one start per schedule time),
               replacing the per-package schedules; status(), render_status()
