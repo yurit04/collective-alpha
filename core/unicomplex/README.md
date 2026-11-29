@@ -6,7 +6,7 @@ status of how fresh the stores are.
 ```bash
 uv run collective run --dry-run   # the steps and the commands they run; runs nothing
 uv run collective run             # run them now, one after another (about 15 minutes)
-uv run collective runs            # recent runs: status and minutes per step
+uv run collective runs            # recent runs: status, time taken, kind (full or catch-up), steps by outcome
 uv run collective status          # how fresh the stores are against the nightly schedule
 uv run collective status --json   # the same as JSON (one object per check)
 uv run collective roots           # where every store lives: name, kind, variable, path

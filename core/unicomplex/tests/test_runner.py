@@ -647,3 +647,32 @@ def test_catch_up_times_are_checked(tmp_path):
         cfg.write_text(f"[unicomplex]\ncatch_up_times = {bad}\n")
         with pytest.raises(ConfigError):
             load_settings(cfg)
+
+
+def test_runs_table_groups_steps_by_outcome():
+    from unicomplex._runner import render_runs
+
+    def step(name, status, seconds=0.0, detail=""):
+        return {"name": name, "status": status, "seconds": seconds, "detail": detail,
+                "started": "2026-11-04T11:30:00+00:00" if seconds else None}
+
+    rows = [
+        {"run_id": "20261104-063000", "status": "deferred", "full": True, "mode": "full",
+         "started": "2026-11-04T11:30:00+00:00", "finished": "2026-11-04T11:30:00+00:00",
+         "steps": [step("massive", "deferred", detail="on battery power"),
+                   step("edgar", "deferred", detail="on battery power")]},
+        {"run_id": "20261104-083000", "status": "failed", "full": False, "mode": "catch-up",
+         "catch_up_of": "20261104-063000",
+         "started": "2026-11-04T13:30:00+00:00", "finished": "2026-11-04T14:35:00+00:00",
+         "steps": [step("massive", "ok", 150), step("edgar", "failed", 40, "exit code 1"),
+                   step("finra", "deferred", detail="on battery power"), step("vinculum", "ok", 3900)]},
+    ]
+    lines = render_runs(rows).splitlines()
+    assert lines[0].split() == ["run", "status", "took", "kind", "steps"]
+    assert lines[1].split()[:4] == ["20261104-063000", "deferred", "0s", "full"]
+    assert lines[1].endswith("all deferred (on battery power)")
+    assert "1h05m  catch-up of 20261104-063000" in lines[2]
+    assert lines[2].endswith("massive 2m, vinculum 1h05m; failed (exit code 1): edgar 40s; "
+                             "deferred (on battery power): finra")
+    wrapped = render_runs(rows, width=110).splitlines()
+    assert len(wrapped) > len(lines) and all(len(line) <= 110 for line in wrapped)

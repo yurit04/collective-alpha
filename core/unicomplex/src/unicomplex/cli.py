@@ -32,6 +32,11 @@ def main() -> None:
     """`status` only reads; `run` starts each package's own sync and build commands in order."""
 
 
+def _terminal_width() -> int | None:
+    """The terminal's width; None when the output is piped (rows then stay on one line)."""
+    return shutil.get_terminal_size().columns if sys.stdout.isatty() else None
+
+
 @app.command()
 def status(
     as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
@@ -39,8 +44,7 @@ def status(
     """How fresh each store is against the nightly schedule. Exit code 1 when anything is
     stale or missing, so a cron job or a shell prompt can use it."""
     checks = collect()
-    width = shutil.get_terminal_size().columns if sys.stdout.isatty() else None
-    typer.echo(to_json(checks) if as_json else render(checks, width=width))
+    typer.echo(to_json(checks) if as_json else render(checks, width=_terminal_width()))
     if any(c.state in ("stale", "missing") for c in checks):
         raise typer.Exit(1)
 
@@ -98,11 +102,9 @@ def runs(
     if not rows:
         typer.echo("no runs recorded yet")
         return
-    for r in rows:
-        steps = " ".join(f"{s['name']}:{s['status']}({s.get('seconds', 0) / 60:.0f}m)" for s in r.get("steps", []))
-        scope = ("" if r.get("full") else f" [catch-up of {r.get('catch_up_of')}]"
-                 if r.get("mode") == "catch-up" else " [partial]")
-        typer.echo(f"{r.get('run_id')}  {r.get('status'):<11}{scope}  {steps}")
+    from ._runner import render_runs
+
+    typer.echo(render_runs(rows, _terminal_width()))
 
 
 @app.command()
@@ -125,10 +127,9 @@ def roots(
         for row in rows:
             typer.echo("\t".join(row))
         return
-    rows.insert(0, ("store", "kind", "variable", "path"))
-    widths = [max(len(row[i]) for row in rows) for i in range(3)]
-    for row in rows:
-        typer.echo("  ".join(cell.ljust(w) for cell, w in zip(row, widths)) + "  " + row[3])
+    from ._text import table
+
+    typer.echo("\n".join(table([("store", "kind", "variable", "path"), *rows])))
 
 
 @service_app.command("install")

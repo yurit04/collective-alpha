@@ -517,3 +517,35 @@ class Runner:
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.history_path, "a") as fh:
             fh.write(json.dumps(res.to_dict()) + "\n")
+
+
+def render_runs(rows: list[dict[str, Any]], width: int | None = None) -> str:
+    """Recorded runs (oldest first) as a table: run, status, how long it took, what kind of run,
+    and its steps, grouped by how they ended: ok steps with their times, then each other outcome
+    once with its steps ("deferred (on battery power): edgar, finra"; "all ..." when every step
+    ended that way)."""
+    from ._text import duration, table
+
+    out = [("run", "status", "took", "kind", "steps")]
+    for r in rows:
+        steps = r.get("steps", [])
+        took = None
+        if r.get("started") and r.get("finished"):
+            took = (datetime.fromisoformat(r["finished"]) - datetime.fromisoformat(r["started"])).total_seconds()
+        kind = (f"catch-up of {r.get('catch_up_of')}" if r.get("mode") == "catch-up"
+                else "full" if r.get("full") else "partial")
+        groups: dict[tuple[str, str], list[str]] = {}   # (status, detail) -> steps, in order
+        for st in steps:
+            ran = st.get("started") or st.get("seconds")
+            name = st["name"] + (f" {duration(st.get('seconds'))}" if ran else "")
+            status = st.get("status", "?")
+            groups.setdefault((status, "" if status == "ok" else st.get("detail") or ""), []).append(name)
+        parts = []
+        for (status, detail), names in groups.items():
+            label = status + (f" ({detail})" if detail else "")
+            parts.append(", ".join(names) if status == "ok" else
+                         f"all {label}" if len(groups) == 1 and len(names) > 1 else f"{label}: {', '.join(names)}")
+        text = "; ".join(parts)
+        out.append((r.get("run_id", "?"), r.get("status", "?"), duration(took) if took is not None else "-",
+                    kind, text))
+    return "\n".join(table(out, width))

@@ -5,14 +5,14 @@ nothing here writes or connects to a broker. A store that is missing or unreadab
 from __future__ import annotations
 
 import json
-import re
-import textwrap
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from ._text import table
 
 ET = ZoneInfo("America/New_York")
 STATES = ("ok", "stale", "info", "missing")
@@ -401,19 +401,7 @@ def render(checks: list[Check], now: datetime | None = None, width: int | None =
         rows.append(("" if c.source == previous else c.source, c.name, c.state,
                      _et(c.last), _et(c.expected), c.detail))
         previous = c.source
-    widths = [max(len(r[i]) for r in rows) for i in range(5)]
-    indent = sum(widths) + 2 * len(widths)
-    room = (width - indent) if width else 0
-    lines = []
-    for r in rows:
-        head = "  ".join(v.ljust(widths[i]) for i, v in enumerate(r[:5])) + "  "
-        if room >= 30:  # wrap at spaces, but never between a date and its time
-            glued = re.sub(r"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})", "\\1\0\\2", r[5])
-            detail = [d.replace("\0", " ") for d in textwrap.wrap(glued, room, break_on_hyphens=False)]
-        else:
-            detail = [r[5]]
-        lines.append((head + (detail[0] if detail else "")).rstrip())
-        lines += [" " * indent + more for more in detail[1:]]
+    lines = table(rows, width)
     bad = [c for c in checks if c.state in ("stale", "missing")]
     verdict = (f"{len(bad)} check(s) need attention: " + ", ".join(f"{c.source}/{c.name}" for c in bad)
                if bad else "everything is as fresh as the schedule allows")

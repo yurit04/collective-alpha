@@ -21,7 +21,7 @@ catch-up runs and battery deferral: docs/decisions/0018-catch-up-runs.md.
 
 CLI: `collective status [--json]` (exit 1 when anything is stale or missing),
 `collective run [--only a,b] [--skip c] [--force] [--dry-run] [--quiet] [--scheduled]` (exit 1 when a step
-failed; `--scheduled` is what the job runs), `collective runs [-n N] [--json]`, `collective roots [--json | --tsv]` (an aligned table with a header; `--tsv`: name, kind, env, path,
+failed; `--scheduled` is what the job runs), `collective runs [-n N] [--json]` (a table: run, status, took, kind, steps grouped by outcome), `collective roots [--json | --tsv]` (an aligned table with a header; `--tsv`: name, kind, env, path,
 tab-separated, read by tools/reset.sh and tools/bootstrap.sh, so keep the columns),
 `collective service install [--replace] | remove | status`.
 
@@ -34,8 +34,9 @@ _checks.py    one function per source (massive_checks, edgar_checks, finra_check
 _config.py    settings
 _runner.py    Step, STEPS, Runner (lock, per-run log, runs.jsonl, busy retries, skip-if-recent,
               time limits: StepTimeout, process-group stop, SIGTERM -> interrupted; scheduled
-              starts: todo/outstanding, catch-ups, power_source and battery deferral)
+              starts: todo/outstanding, catch-ups, power_source and battery deferral); render_runs()
 _roots.py     Root, roots(): each package's data root through its public settings
+_text.py      table(): aligned columns, the last one wrapped to the terminal; duration()
 _notify.py    after_run(): problems after a full run (failed steps, late, stale/missing checks) -> macOS notification
 _services.py  launchd plist (com.collective-alpha.unicomplex.nightly, one start per schedule time),
               replacing the per-package schedules
