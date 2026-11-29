@@ -56,7 +56,8 @@ The rules:
    - Targets are rounded to whole shares at $100,000. Positions under $250 are dropped.
    - Costs: the fitted half-spread, square-root impact at $100k, and IBKR Pro tiered
      commission ($0.0035 a share, $0.35 minimum).
-5. **Periods.** Development runs 2005-2015, and the rule is chosen there. The holdout runs from
+5. **Periods.** Development runs 2005-2015 (2008-08 to 2015 after Deviation 1), and the rule is
+   chosen there. The holdout runs from
    2016 to the last stored session, once, after the choice.
 6. **Choosing.** The rule with the best development Sharpe ratio is chosen. All Sharpe ratios
    are on daily net returns in excess of SHY's. The deflated Sharpe ratio accounts for the
@@ -79,7 +80,21 @@ The rules:
 
 ## Deviations
 
-None yet.
+Changes to the protocol live in [`configs/deviations.toml`](configs/deviations.toml), which
+`load()` applies on top of `protocol.toml`, so the committed protocol stays as it was.
+
+1. **Development starts in August 2008, not January 2005** (2026-11-28, before any development
+   result).
+   - Massive's dividend records for most of the basket begin in 2007: April for the bond ETFs,
+     December for the non-US stock ETFs. Before that, the "total" returns of bond ETFs are price
+     only, about 3-4% a year too low.
+   - A 2005 start would have sized and timed bond ETFs on returns that miss their coupons, and
+     compared them with a SHY that also misses its coupons.
+   - Every 252-session lookback is complete from the 2008-07-31 signal on, so development runs
+     2008-08 to 2015 (7.4 years, starting in the 2008 crash). The holdout is unchanged.
+   - What had been seen: one smoke test of T1 over 2005-2006, inside the dropped years.
+   - Left as is: QQQ's dividends start in 2011, so its returns before then miss a yield under
+     1% a year.
 
 ## Run
 

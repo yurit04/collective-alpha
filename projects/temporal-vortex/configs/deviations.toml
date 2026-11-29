@@ -1,0 +1,8 @@
+# Changes to configs/protocol.toml, each explained under "Deviations" in README.md.
+# load() applies these on top of the protocol; protocol.toml itself stays as committed.
+
+# Deviation 1 (2026-11-28, before any development result): Massive's dividends for most of the
+# basket start in 2007 (bond ETFs April, non-US stock ETFs December), so total returns before
+# mid-2007 are price only. Development starts where every 252-session lookback is complete.
+[periods]
+start = "2008-08-01"
