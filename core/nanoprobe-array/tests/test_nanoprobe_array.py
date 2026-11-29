@@ -304,6 +304,8 @@ def test_build_and_summaries(tmp_path):
 
 
 def test_cli_show_says_why_a_day_has_no_bars(tmp_path, monkeypatch):
+    import re
+
     from nanoprobe_array import _probe, cli
     from typer.testing import CliRunner
 
@@ -316,7 +318,7 @@ def test_cli_show_says_why_a_day_has_no_bars(tmp_path, monkeypatch):
         assert r.exit_code == 1 and r.output.startswith(f"no bars for {ticker} on {day}: not a trading day")
     assert run.invoke(cli.app, ["show", "A", "11/27/2024"]).exit_code == 2
     bad = run.invoke(cli.app, ["show", "A", DAYS[1].isoformat(), "--freq", "7 apples"])
-    assert bad.exit_code == 2 and "Invalid value for '--freq'" in bad.output
+    assert bad.exit_code == 2 and "Invalid value for '--freq'" in re.sub(r"\x1b\[[0-9;]*m", "", bad.output)  # CI: colour
 
 
 def test_bars_without_a_security_master_say_what_to_run(tmp_path):
