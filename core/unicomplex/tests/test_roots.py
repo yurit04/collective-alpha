@@ -42,13 +42,20 @@ def test_defaults_live_under_market_data(monkeypatch, tmp_path):
         assert r.path.parent == (tmp_path / "market_data").resolve(), r
 
 
-def test_cli_prints_tab_separated_lines_and_json(tmp_path, monkeypatch):
+def test_cli_prints_an_aligned_table_tab_separated_lines_and_json(tmp_path, monkeypatch):
     _point_everything_at(tmp_path, monkeypatch)
     (tmp_path / "subspace_data_root").mkdir()
+    massive = str((tmp_path / "subspace_data_root").resolve())
     res = CliRunner().invoke(app, ["roots"])
     assert res.exit_code == 0, res.output
+    lines = res.output.splitlines()
+    assert lines[0].split() == ["store", "kind", "variable", "path"]
+    assert lines[1].split() == ["massive", "data", "SUBSPACE_DATA_ROOT", massive]
+    assert len(lines) == len(VARS) + 1 and "\t" not in res.output
+    assert len({line.index(line.split()[3]) for line in lines}) == 1  # paths line up
+    res = CliRunner().invoke(app, ["roots", "--tsv"])
     lines = [line.split("\t") for line in res.output.splitlines()]
-    assert lines[0] == ["massive", "data", "SUBSPACE_DATA_ROOT", str((tmp_path / "subspace_data_root").resolve())]
+    assert lines[0] == ["massive", "data", "SUBSPACE_DATA_ROOT", massive]
     assert len(lines) == len(VARS)
     res = CliRunner().invoke(app, ["roots", "--json"])
     rows = json.loads(res.output)

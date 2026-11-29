@@ -9,11 +9,12 @@ uv run collective run             # run them now, one after another (about 15 mi
 uv run collective runs            # recent runs: status and minutes per step
 uv run collective status          # how fresh the stores are against the nightly schedule
 uv run collective status --json   # the same as JSON (one object per check)
-uv run collective roots           # where every store lives: name, kind, variable, path (tab-separated)
+uv run collective roots           # where every store lives: name, kind, variable, path
+uv run collective roots --tsv     # the same, tab-separated with no header (for scripts)
 ```
 
 A fresh machine is built by `tools/bootstrap.sh` and taken back to nothing by `tools/reset.sh`
-(both in the repo root's README); both read the stores from `collective roots`.
+(both in the repo root's README); both read the stores from `collective roots --tsv`.
 
 ## The nightly run
 

@@ -105,18 +105,27 @@ def runs(
 @app.command()
 def roots(
     as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
+    tsv: Annotated[bool, typer.Option(
+        "--tsv", help="Tab-separated lines without a header (read by tools/*.sh).")] = False,
 ) -> None:
     """Where every store lives, as each package resolves it (collective.toml, *_DATA_ROOT).
-    One line per store: name, kind (data or journal), the variable that moves it, and the path,
-    tab-separated. Only reads."""
+    One row per store: name, kind (data, archive or journal), the variable that moves it, and the
+    path. Only reads."""
     from ._roots import roots as all_roots
 
     found = all_roots()
     if as_json:
         typer.echo(json.dumps([r.to_dict() for r in found], indent=1))
         return
-    for r in found:
-        typer.echo(f"{r.name}\t{r.kind}\t{r.env}\t{r.path}")
+    rows = [(r.name, r.kind, r.env, str(r.path)) for r in found]
+    if tsv:
+        for row in rows:
+            typer.echo("\t".join(row))
+        return
+    rows.insert(0, ("store", "kind", "variable", "path"))
+    widths = [max(len(row[i]) for row in rows) for i in range(3)]
+    for row in rows:
+        typer.echo("  ".join(cell.ljust(w) for cell, w in zip(row, widths)) + "  " + row[3])
 
 
 @service_app.command("install")

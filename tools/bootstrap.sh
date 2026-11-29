@@ -155,7 +155,7 @@ step_setup() {
     fi
 
     local roots
-    if ! roots=$("$UV" run --project "$REPO" --quiet collective roots 2>/dev/null); then
+    if ! roots=$("$UV" run --project "$REPO" --quiet collective roots --tsv 2>/dev/null); then
         [ "$DRY" = 1 ] || die "\`collective roots\` failed"
         roots=$(printf 'massive\tdata\tSUBSPACE_DATA_ROOT\t%s\nunicomplex\tdata\tUNICOMPLEX_DATA_ROOT\t%s' \
                 "$HOME/market_data/massive" "$HOME/market_data/unicomplex")

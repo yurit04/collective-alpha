@@ -137,7 +137,7 @@ fi
 
 # ------------------------------------------------------------------ 3. what to delete
 head_ "Data stores"
-roots=$("$UV" run --project "$REPO" --quiet collective roots) || die "\`collective roots\` failed"
+roots=$("$UV" run --project "$REPO" --quiet collective roots --tsv) || die "\`collective roots\` failed"
 
 targets=""
 total=0

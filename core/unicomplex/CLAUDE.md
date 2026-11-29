@@ -21,8 +21,8 @@ catch-up runs and battery deferral: docs/decisions/0018-catch-up-runs.md.
 
 CLI: `collective status [--json]` (exit 1 when anything is stale or missing),
 `collective run [--only a,b] [--skip c] [--force] [--dry-run] [--quiet] [--scheduled]` (exit 1 when a step
-failed; `--scheduled` is what the job runs), `collective runs [-n N] [--json]`, `collective roots [--json]` (tab-separated: name, kind, env, path;
-read by tools/reset.sh and tools/bootstrap.sh, so keep the columns),
+failed; `--scheduled` is what the job runs), `collective runs [-n N] [--json]`, `collective roots [--json | --tsv]` (an aligned table with a header; `--tsv`: name, kind, env, path,
+tab-separated, read by tools/reset.sh and tools/bootstrap.sh, so keep the columns),
 `collective service install [--replace] | remove | status`.
 
 ## Internals (private)
