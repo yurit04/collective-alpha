@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from ocular_implant import count, et_time, json_text, table, terminal_width, yes_no
+from ocular_implant import count, et_time, job_rows, json_text, table, terminal_width, yes_no
 
 from . import _services
 from ._config import ConfigError, Settings, load_settings
@@ -438,10 +438,32 @@ def service_remove(only: Annotated[str | None, typer.Option(help="sync or stream
 
 
 @service_app.command("status")
-def service_status() -> None:
-    """Show launchd service state."""
-    for name in _services.LABELS:
-        typer.echo(f"{name}: {_services.status(name)}")
+def service_status(
+    only: Annotated[str | None, typer.Option(help="sync or stream (default both).")] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
+) -> None:
+    """The launchd jobs (the daily sync, the always-on stream): installed and loaded, their
+    state, schedule and log."""
+    info = {name: _services.status(name) for name in _service_names(only)}
+    if as_json:
+        typer.echo(json_text(info))
+        return
+    width = terminal_width()
+    typer.echo("\n\n".join("\n".join(table(_service_rows(name, i), width)) for name, i in info.items()))
+
+
+_MISSING = {"sync": "the nightly job runs `subspace sync`: `collective service status`",
+            "stream": "`subspace service install --only stream` installs it"}
+
+
+def _service_rows(name: str, info: dict) -> list[tuple[str, str]]:
+    """One job in words. The nightly `collective run` has replaced the sync's own schedule
+    (decision 0018); the stream stays a service of its own."""
+    rows = job_rows(_services.LABELS[name], info, _MISSING[name])
+    if name == "sync" and info.get("installed"):
+        rows.append(("nightly job", "`collective run` runs this step too; "
+                     "`collective service install --replace` removes this schedule"))
+    return rows
 
 
 # ---------------------------------------------------------------------- identity

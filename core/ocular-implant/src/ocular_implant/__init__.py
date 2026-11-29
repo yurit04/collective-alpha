@@ -6,13 +6,15 @@
 - `et_time`, `ET`: timestamps in US Eastern, to the minute
 - `json_text`: the `--json` layout (indent 2, short plain lists on one line)
 - `setup_logging`, `add_log_file`: short terminal lines, full log files
+- `job_state`, `job_schedule`, `job_rows`: a launchd job as `service status` reports it
 """
 
 from ._frames import frame_text
+from ._jobs import job_rows, job_schedule, job_state
 from ._logging import add_log_file, setup_logging
 from ._numbers import compact, count, size, yes_no
 from ._text import duration, json_text, table, terminal_width
 from ._time import ET, et_time
 
-__all__ = ["ET", "add_log_file", "compact", "count", "duration", "et_time", "frame_text", "json_text",
-           "setup_logging", "size", "table", "terminal_width", "yes_no"]
+__all__ = ["ET", "add_log_file", "compact", "count", "duration", "et_time", "frame_text", "job_rows",
+           "job_schedule", "job_state", "json_text", "setup_logging", "size", "table", "terminal_width", "yes_no"]

@@ -33,3 +33,23 @@ def test_status_on_an_empty_store_and_json(tmp_path, monkeypatch):
     assert r.exit_code == 0, r.output
     assert "not yet (`vinculum build`)" in r.output
     assert json.loads(CliRunner().invoke(cli.app, ["status", "--json"]).output)["market_cap_size"] == "0.00 GB"
+
+
+def test_service_status_in_words_and_json(tmp_path, monkeypatch):
+    import plistlib
+    import subprocess
+
+    from vinculum import _services
+
+    monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
+    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 113, "", ""))
+    r = CliRunner().invoke(cli.app, ["service", "status"])
+    assert r.exit_code == 0, r.output
+    assert r.output.splitlines()[1] == "installed  no (the nightly job runs `vinculum build`: `collective service status`)"
+    _services.plist_path().write_bytes(plistlib.dumps(
+        {"StartCalendarInterval": [{"Weekday": d, "Hour": 7, "Minute": 0} for d in range(2, 7)]}))
+    lines = CliRunner().invoke(cli.app, ["service", "status"]).output.splitlines()
+    assert "loaded       no (launchd does not know it: `launchctl bootstrap gui/" in lines[2]
+    assert lines[4] == "schedule     Tue-Sat at 07:00" and lines[-1].startswith("nightly job  `collective run` runs")
+    data = json.loads(CliRunner().invoke(cli.app, ["service", "status", "--json"]).output)
+    assert data["installed"] is True and data["times"] == ["07:00"]

@@ -53,7 +53,7 @@ _identity/      security master: fetch.py (snapshots, dated lookups), build.py (
                 overrides.csv (manual corrections, one documented row each)
 _sessions.py    exchange_calendars XNYS wrapper
 _store.py       Store
-_services.py    launchd plists
+_services.py    launchd plists; status() reads them through ocular-implant's job_state/job_schedule
 cli.py          `subspace` (typer)
 ```
 

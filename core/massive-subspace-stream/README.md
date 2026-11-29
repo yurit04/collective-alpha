@@ -71,6 +71,7 @@ subspace sync                                # daily catch-up
 subspace verify --dataset bars_minute --repair
 subspace stream start | stop | status        # live websocket capture
 subspace service install --only stream       # launchd: always-on stream (the sync runs in `collective run`)
+subspace service status [--only stream] [--json]   # launchd jobs: installed, state, schedule, log
 subspace identity build                      # security master (first run: ~210 snapshots + dated lookups)
 subspace identity check                      # coverage and regression checks
 subspace identity show FB                    # every company FB has meant, and their other tickers

@@ -55,7 +55,7 @@ User docs: README.md in this folder. Design: docs/decisions/0004-vinculum.md.
   disagree | assumed | name | unknown | mismatch | implausible, penny_days, penny_turnover,
   penny_market_cap, thin_days)
 
-CLI: `vinculum build | check | status [--json] | show TICKER | universe DATE --top N | service install|remove|status`.
+CLI: `vinculum build | check | status [--json] | show TICKER | universe DATE --top N | service install|remove|status [--json]`.
 
 ## Internals (private)
 

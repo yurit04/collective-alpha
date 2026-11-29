@@ -19,7 +19,9 @@ unicomplex's private `_text.py`. Rule 5 keeps other packages from importing it.
   a copy of the helpers in each of nine packages, would drift.
 - **Public API**: `table` (aligned columns, right-aligned numbers, the last column wrapped to
   the terminal), `terminal_width`, `frame_text` (a frame as a table), `count`, `compact`,
-  `size`, `yes_no`, `duration`, `et_time`/`ET`, `json_text`, `setup_logging`/`add_log_file`.
+  `size`, `yes_no`, `duration`, `et_time`/`ET`, `json_text`, `setup_logging`/`add_log_file`;
+  `job_state`/`job_schedule`/`job_rows`, one `service status` report for every launchd job
+  (they read `launchctl print` text and a plist, but never run launchctl themselves).
   unicomplex's `_text.py` moved here unchanged in behaviour; `collective` prints the same.
 - **Rules every CLI follows** (the later phases apply them package by package):
   - labelled lines or a table by default; `--json` for the data (layout from `json_text`);

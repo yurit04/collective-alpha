@@ -27,3 +27,22 @@ def test_stream_status_in_words_and_json(tmp_path):
     assert "last error     none" in lines
     data = json.loads(CliRunner().invoke(cli.app, ["--data-root", str(root), "stream", "status", "--json"]).output)
     assert data == {"running": False, "last_status": LAST}
+
+
+def test_service_status_shows_both_jobs(tmp_path, monkeypatch):
+    import plistlib
+    import subprocess
+
+    from massive_subspace_stream import _services
+
+    printed = "\tstate = running\n\tpid = 1924\n\tlast exit code = (never exited)\n"
+    monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
+    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
+    _services.plist_path("stream").write_bytes(plistlib.dumps(
+        {"RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "StandardOutPath": "/l/stream.log"}))
+    out = CliRunner().invoke(cli.app, ["service", "status"]).output
+    sync, stream = out.split("\n\n")
+    assert sync.splitlines()[1] == "installed  no (the nightly job runs `subspace sync`: `collective service status`)"
+    assert "state      running, pid 1924" in stream and "schedule   at login, restarted after a failure" in stream
+    data = json.loads(CliRunner().invoke(cli.app, ["service", "status", "--only", "stream", "--json"]).output)
+    assert list(data) == ["stream"] and data["stream"]["restart"] == "after a failure"

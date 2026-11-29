@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ocular_implant import job_schedule, job_state
+
 from ._config import Settings
 from ._layout import Layout
 
@@ -75,11 +77,11 @@ def remove() -> bool:
 
 
 def status() -> dict:
+    """installed, loaded, plist; state, pid, last_exit_code (launchd); weekdays, times, log (the plist)."""
     result = _launchctl("print", f"gui/{os.getuid()}/{LABEL}")
-    info = {"installed": plist_path().exists(), "loaded": result.returncode == 0}
-    for line in result.stdout.splitlines():
-        line = line.strip()
-        if line.startswith(("state =", "pid =", "last exit code =")):
-            key, _, value = line.partition(" = ")
-            info.setdefault(key.replace(" ", "_"), value)
+    path = plist_path()
+    info = {"installed": path.exists(), "loaded": result.returncode == 0, "plist": str(path),
+            **job_state(result.stdout)}
+    if info["installed"]:
+        info.update(job_schedule(path))
     return info

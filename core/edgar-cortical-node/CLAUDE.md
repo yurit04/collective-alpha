@@ -32,7 +32,7 @@ User docs: README.md in this folder. Design: docs/decisions/0003-edgar-cortical-
 - `names(ciks)`: cik, name, valid_from, valid_to (name history; null = open)
 - `companies()`, `concepts()`, `status()`
 
-CLI: `cortical init | backfill | profiles | sync | series | status [--json] | show CIK | service install|remove|status`.
+CLI: `cortical init | backfill | profiles | sync | series | status [--json] | show CIK | service install|remove|status [--json]`.
 
 ## Internals (private)
 

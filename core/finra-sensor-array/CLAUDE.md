@@ -23,7 +23,7 @@ User docs: README.md in this folder. Design: docs/decisions/0006-finra-sensor-ar
 - `scan(dataset)`, `status()`
 - `tickers` accept Massive-style tickers (BRK.B, ABRpD) or FINRA symbols
 
-CLI: `sensor backfill short-interest|short-volume [--start --end] | sync | status [--json] | show T | service install|remove|status`.
+CLI: `sensor backfill short-interest|short-volume [--start --end] | sync | status [--json] | show T | service install|remove|status [--json]`.
 
 ## Internals (private)
 

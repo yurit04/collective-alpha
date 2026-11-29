@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from ocular_implant import count, et_time, json_text, size, table, terminal_width
+from ocular_implant import count, et_time, job_rows, json_text, size, table, terminal_width
 
 from ._config import PLACEHOLDER_AGENT, ConfigError, Settings, load_settings
 from ._layout import Layout
@@ -210,10 +210,25 @@ def service_remove() -> None:
 
 
 @service_app.command("status")
-def service_status() -> None:
+def service_status(
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
+) -> None:
+    """The daily sync job (launchd): installed and loaded, its state, schedule and log."""
     from . import _services
 
-    typer.echo(_services.status())
+    info = _services.status()
+    typer.echo(json_text(info) if as_json else "\n".join(table(_service_rows(info), terminal_width())))
+
+
+def _service_rows(info: dict) -> list[tuple[str, str]]:
+    """The job in words. The nightly `collective run` has replaced this schedule (decision 0018)."""
+    from . import _services
+
+    rows = job_rows(_services.LABEL, info, "the nightly job runs `cortical sync`: `collective service status`")
+    if info.get("installed"):
+        rows.append(("nightly job", "`collective run` runs this step too; "
+                     "`collective service install --replace` removes this schedule"))
+    return rows
 
 
 if __name__ == "__main__":

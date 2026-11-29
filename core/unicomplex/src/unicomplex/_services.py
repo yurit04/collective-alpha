@@ -26,7 +26,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from ocular_implant import table
+from ocular_implant import job_rows, job_schedule, job_state, table
 
 from ._config import ENV_ROOT, Settings
 from ._runner import executable
@@ -151,9 +151,6 @@ def remove() -> bool:
     return False
 
 
-WEEKDAYS = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")   # launchd: 0 and 7 are Sunday
-
-
 def status(settings: Settings | None = None) -> dict[str, Any]:
     """The job as launchd and its plist have it: installed, loaded, state (pid while running),
     last exit code, the schedule (weekdays, times), the log, and the old per-package schedules
@@ -161,59 +158,24 @@ def status(settings: Settings | None = None) -> dict[str, Any]:
     still the configured one (False: `collective service install` applies the change)."""
     result = _launchctl("print", f"gui/{os.getuid()}/{LABEL}")
     path = plist_path()
-    info: dict[str, Any] = {"installed": path.exists(), "loaded": result.returncode == 0, "plist": str(path)}
-    for line in result.stdout.splitlines():
-        line = line.strip()
-        if line.startswith(("state =", "pid =", "last exit code =")):
-            key, _, value = line.partition(" = ")
-            info.setdefault(key.replace(" ", "_"), value)
+    info: dict[str, Any] = {"installed": path.exists(), "loaded": result.returncode == 0, "plist": str(path),
+                            **job_state(result.stdout)}
     if info["installed"]:
-        try:
-            plist = plistlib.loads(path.read_bytes())
-        except (OSError, plistlib.InvalidFileException):
-            plist = {}
-        starts = plist.get("StartCalendarInterval", [])
-        info["weekdays"] = sorted({s["Weekday"] for s in starts if "Weekday" in s})
-        info["times"] = sorted({f"{s.get('Hour', 0):02d}:{s.get('Minute', 0):02d}" for s in starts})
-        info["log"] = plist.get("StandardOutPath")
+        info.update(job_schedule(path))
+        info.setdefault("weekdays", [])
+        info.setdefault("times", [])
         if settings is not None:
             info["matches_settings"] = info["times"] == sorted(settings.schedule_times())
     info["old_schedules"] = old_installed()
     return info
 
 
-def _days(weekdays: list[int]) -> str:
-    """[2, 3, 4, 5, 6] -> Tue-Sat; anything not a run of days is listed."""
-    if not weekdays:
-        return "every day"
-    if len(weekdays) > 2 and weekdays == list(range(weekdays[0], weekdays[-1] + 1)):
-        return f"{WEEKDAYS[weekdays[0]]}-{WEEKDAYS[weekdays[-1]]}"
-    return ", ".join(WEEKDAYS[d] for d in weekdays)
-
-
 def render_status(info: dict[str, Any], width: int | None = None) -> str:
     """`status()` as labelled lines, with what to do when something is off."""
-    if not info["installed"]:
-        rows = [("job", LABEL), ("installed", "no (`collective service install` installs it)")]
-    else:
-        state = info.get("state", "unknown")
-        if info.get("pid"):
-            state += f", pid {info['pid']}"
-        code = info.get("last_exit_code")
-        if code == "(never exited)":           # launchd's words for a job loaded but not run since
-            state += "; has not run yet"
-        elif code not in (None, ""):
-            state += f"; last exit code {code}"
-        schedule = f"{_days(info.get('weekdays', []))} at {', '.join(info.get('times', [])) or '-'}"
-        if info.get("matches_settings") is False:
-            schedule += " (collective.toml now says otherwise: `collective service install` applies it)"
-        rows = [("job", LABEL),
-                ("installed", f"yes, {info['plist']}"),
-                ("loaded", "yes" if info["loaded"] else
-                 f"no (launchd does not know it: `launchctl bootstrap gui/{os.getuid()} {info['plist']}`)"),
-                ("state", state if info["loaded"] else "-"),
-                ("schedule", schedule),
-                ("log", info.get("log") or "-")]
+    rows = job_rows(LABEL, info, "`collective service install` installs it")
+    if info.get("matches_settings") is False:
+        rows = [(k, v + " (collective.toml now says otherwise: `collective service install` applies it)"
+                 if k == "schedule" else v) for k, v in rows]
     old = info.get("old_schedules") or []
     rows.append(("old schedules", ", ".join(old) + " (`collective service install --replace` removes them)"
                  if old else "none"))

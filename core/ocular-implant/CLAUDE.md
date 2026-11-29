@@ -14,6 +14,7 @@ User docs: README.md in this folder. Design: docs/decisions/0019-ocular-implant.
 | `et_time(value)`, `ET` | aware datetime / ISO with offset / HTTP date -> `2026-11-28 08:56` (US Eastern); naive datetime = UTC; naive ISO strings, dates and other text unchanged |
 | `json_text(value, line=100)` | `--json` layout: indent 2, lists of plain values on one line when they fit; `default=str` (dates as text) |
 | `setup_logging(name, verbose=False, log_file=None)`, `add_log_file(logger, path)` | the package logger to stderr as `HH:MM:SS message` (level shown only when not INFO) and in full (`asctime levelname name message`) to a file; a file that cannot be opened is skipped; a second call only sets the level |
+| `job_state(printed)`, `job_schedule(plist_path)`, `job_rows(label, info, missing)` | launchd jobs for `service status`: `launchctl print` text -> state, pid, last_exit_code (the job's own lines); a plist -> weekdays, times, at_login, restart ("after a failure"/"always"), log ({} when unreadable); `info` (installed, loaded, plist, plus those) -> rows job, installed (`missing` says what to do when not), loaded, state, schedule, log. Pure: the caller runs launchctl |
 
 ## Internals (private)
 
@@ -23,6 +24,7 @@ _numbers.py   count, compact, size, yes_no
 _time.py      ET, et_time
 _frames.py    frame_text
 _logging.py   setup_logging, add_log_file
+_jobs.py      job_state, job_schedule, job_rows
 ```
 
 Rules:

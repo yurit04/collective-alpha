@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 from pathlib import Path
 from typing import Annotated
 
 import typer
-from ocular_implant import count, duration, et_time, json_text, size, table, terminal_width
+from ocular_implant import (
+    count,
+    duration,
+    et_time,
+    job_rows,
+    json_text,
+    size,
+    table,
+    terminal_width,
+)
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import Layout
@@ -201,8 +209,22 @@ def service_remove() -> None:
 
 
 @service_app.command("status")
-def service_status() -> None:
-    """Is the nightly build installed and loaded."""
+def service_status(
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
+) -> None:
+    """The nightly build job (launchd): installed and loaded, its state, schedule and log."""
     from . import _services
 
-    typer.echo(json.dumps(_services.status(), indent=2))
+    info = _services.status()
+    typer.echo(json_text(info) if as_json else "\n".join(table(_service_rows(info), terminal_width())))
+
+
+def _service_rows(info: dict) -> list[tuple[str, str]]:
+    """The job in words. The nightly `collective run` has replaced this schedule (decision 0018)."""
+    from . import _services
+
+    rows = job_rows(_services.LABEL, info, "the nightly job runs `vinculum build`: `collective service status`")
+    if info.get("installed"):
+        rows.append(("nightly job", "`collective run` runs this step too; "
+                     "`collective service install --replace` removes this schedule"))
+    return rows

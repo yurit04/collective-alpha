@@ -96,3 +96,29 @@ def test_setup_logging_shows_the_level_only_off_info(tmp_path, capsys):
     assert setup_logging("ocular_test_pkg", verbose=True).level == logging.DEBUG
     assert len(log.handlers) == 2                                 # a second call adds nothing
     assert len(setup_logging("ocular_test_nofile", log_file=tmp_path / "f" / "\0bad").handlers) == 1
+
+
+def test_a_launchd_job_in_words(tmp_path):
+    import plistlib
+
+    from ocular_implant import job_rows, job_schedule, job_state
+
+    printed = "\tstate = running\n\truns = 1\n\tpid = 1924\n\tlast exit code = (never exited)\n\t\tstate = active\n"
+    assert job_state(printed) == {"state": "running", "pid": "1924", "last_exit_code": "(never exited)"}
+    path = tmp_path / "job.plist"
+    path.write_bytes(plistlib.dumps({"RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False},
+                                     "StandardOutPath": "/logs/stream.log"}))
+    info = {"installed": True, "loaded": True, "plist": str(path), **job_state(printed), **job_schedule(path)}
+    rows = dict(job_rows("com.example.stream", info, "-"))
+    assert rows["state"] == "running, pid 1924"                     # its first run, not "has not run yet"
+    assert rows["schedule"] == "at login, restarted after a failure" and rows["log"] == "/logs/stream.log"
+
+    path.write_bytes(plistlib.dumps({"StartCalendarInterval": [{"Weekday": d, "Hour": 6, "Minute": 30}
+                                                               for d in range(2, 7)]}))
+    idle = {"installed": True, "loaded": True, "plist": str(path), "state": "not running",
+            "last_exit_code": "(never exited)", **job_schedule(path)}
+    rows = dict(job_rows("com.example.sync", idle, "-"))
+    assert rows["state"] == "not running; has not run yet" and rows["schedule"] == "Tue-Sat at 06:30"
+    assert dict(job_rows("x", {**idle, "loaded": False}, "-"))["loaded"].startswith("no (launchd does not know")
+    assert job_rows("x", {"installed": False}, "`x install`") == [("job", "x"), ("installed", "no (`x install`)")]
+    assert job_schedule(tmp_path / "missing.plist") == {}
