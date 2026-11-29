@@ -1,0 +1,94 @@
+# temporal-vortex
+
+Trend following across 20 ETFs: US and non-US stocks, Treasuries, credit, gold and silver,
+commodities, real estate and currencies. Each ETF is held while it is in an uptrend and moved to
+cash (SHY) when it is not, with slices sized by risk. $100,000, whole shares, rebalanced monthly.
+
+**Goal.** A return source that does not come from picking stocks. The stock-factor studies
+(`tertiary-adjunct`, `species-designation`) found nothing that survives costs and multiple
+testing. Trend following is about the opposite bet: it owns whatever is rising across asset
+classes and steps aside in long sell-offs.
+
+## Protocol (fixed 2026-11-28, before any backtest of this project)
+
+Every number is in [`configs/protocol.toml`](configs/protocol.toml). It was committed before
+the first run, and the git history shows that. Anything changed later goes under "Deviations".
+
+**What was already known.** The broad history of trend following is public:
+- it did well in 2008 and 2022;
+- it went through a long drought in 2011-2019.
+
+I knew this when writing the protocol, so the holdout (2016 on) cannot be fully unseen. The
+protocol limits what can be fitted to it:
+- the ETFs are chosen by asset class and data history;
+- the three rules are the textbook ones;
+- their parameters are the published defaults.
+
+The rules:
+
+1. **Basket.** Twenty ETFs, in six groups:
+
+   | Group | ETFs |
+   |---|---|
+   | US stocks | SPY, QQQ, IWM |
+   | Non-US stocks | EFA, EEM, EWJ, VGK |
+   | Treasuries | TLT, IEF, TIP |
+   | Credit | LQD, HYG |
+   | Real assets | GLD, SLV, DBC, USO, VNQ |
+   | Currencies | UUP, FXE, FXY |
+
+   An ETF joins once its first bar is a year old. Sector funds are left out because they would
+   double the weight on US stocks. SHY (1-3 year Treasuries) is the cash.
+2. **Sizes.** Each eligible ETF gets a slice proportional to 1 / its volatility over the last
+   63 sessions. The slices sum to 1, and none may exceed 25% (the excess goes to SHY). No
+   leverage, no shorts.
+3. **Three trend rules, no others.** All use dividend-adjusted prices.
+   - **T1** (Moskowitz, Ooi and Pedersen 2012): hold the slice if the ETF's total return over
+     the last 252 sessions beats SHY's.
+   - **T2** (Faber 2007): hold it if the last month-end price is above the average of the last
+     10 month-end prices.
+   - **T3:** hold the share of the slice equal to the share of four lookbacks (21, 63, 126 and
+     252 sessions) over which the ETF beat SHY.
+
+   An unheld slice sits in SHY.
+4. **Trading.** Signals are taken at each month's last close, and trades happen at the next
+   session's close with market-on-close orders.
+   - Targets are rounded to whole shares at $100,000. Positions under $250 are dropped.
+   - Costs: the fitted half-spread, square-root impact at $100k, and IBKR Pro tiered
+     commission ($0.0035 a share, $0.35 minimum).
+5. **Periods.** Development runs 2005-2015, and the rule is chosen there. The holdout runs from
+   2016 to the last stored session, once, after the choice.
+6. **Choosing.** The rule with the best development Sharpe ratio is chosen. All Sharpe ratios
+   are on daily net returns in excess of SHY's. The deflated Sharpe ratio accounts for the
+   three trials.
+7. **Go.** All must hold:
+   - development deflated Sharpe ≥ 0.90;
+   - development Sharpe still positive with trades a day later (lag 2) and with every cost
+     doubled;
+   - holdout net Sharpe ≥ 0.40 and max drawdown no worse than -20%;
+   - holdout Sharpe above the **always-on** book: the same slices, never stepping aside. If
+     the trend rule does not beat simply holding the basket, it adds nothing.
+
+   Reported, not judged:
+   - correlation with SPY;
+   - returns in SPY's worst tenth of months;
+   - 2008, the 2020 crash, and 2022.
+
+   If the chosen rule passes, it goes to paper trading under a protocol of its own. If not,
+   nothing is traded.
+
+## Deviations
+
+None yet.
+
+## Run
+
+```bash
+uv run pytest projects/temporal-vortex
+```
+
+Notebooks in `notebooks/` (results committed). Reusable code in `src/temporal_vortex/`.
+
+## Results
+
+Not run yet.

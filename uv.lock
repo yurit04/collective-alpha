@@ -24,6 +24,7 @@ members = [
     "species-designation",
     "subspace-probe",
     "tactical-cube",
+    "temporal-vortex",
     "tertiary-adjunct",
     "transwarp-conduit",
     "unicomplex",
@@ -3158,6 +3159,27 @@ requires-dist = [
     { name = "polars", specifier = ">=1.20" },
     { name = "unimatrix-zero", editable = "core/unimatrix-zero" },
     { name = "vinculum", editable = "core/vinculum" },
+]
+
+[[package]]
+name = "temporal-vortex"
+version = "0.1.0"
+source = { editable = "projects/temporal-vortex" }
+dependencies = [
+    { name = "ipykernel" },
+    { name = "massive-subspace-stream" },
+    { name = "matplotlib" },
+    { name = "polars" },
+    { name = "unimatrix-zero" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ipykernel", specifier = ">=6.29" },
+    { name = "massive-subspace-stream", editable = "core/massive-subspace-stream" },
+    { name = "matplotlib", specifier = ">=3.9" },
+    { name = "polars", specifier = ">=1.20" },
+    { name = "unimatrix-zero", editable = "core/unimatrix-zero" },
 ]
 
 [[package]]

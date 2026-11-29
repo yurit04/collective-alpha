@@ -1,0 +1,68 @@
+# temporal-vortex research protocol. Fixed 2026-11-28, before any backtest of this project.
+# Change nothing here after a result has been seen; record any change under "Deviations" in
+# README.md instead.
+
+capital = 100_000                 # dollars
+
+[universe]
+# Twenty ETFs chosen by asset class and by data starting by 2007, not by performance.
+# Sector funds are left out (they would double the weight on US stocks).
+us_stocks = ["SPY", "QQQ", "IWM"]
+intl_stocks = ["EFA", "EEM", "EWJ", "VGK"]
+treasuries = ["TLT", "IEF", "TIP"]
+credit = ["LQD", "HYG"]
+real_assets = ["GLD", "SLV", "DBC", "USO", "VNQ"]
+currencies = ["UUP", "FXE", "FXY"]
+cash = "SHY"                      # what an out-of-trend slice holds, and the risk-free return
+min_history_days = 365            # an ETF is eligible once its first bar is this many days old
+
+[sizing]
+# Each eligible ETF's slice is proportional to 1 / its volatility, slices summing to 1.
+# A slice is held only while its trend rule says so (fractionally for T3); the rest is in SHY.
+vol_days = 63                     # trailing daily total returns, ending at the signal date
+max_weight = 0.25                 # a slice above this is cut to it; the excess goes to SHY
+
+[rules]
+# Three trend rules, no others. All on total-return (dividend-adjusted) prices.
+# T1: the ETF's total return over the last 252 sessions beats SHY's (time-series momentum).
+# T2: the last month-end price is above the average of the last 10 month-end prices (Faber).
+# T3: the share of the lookbacks below over which the ETF's total return beats SHY's.
+names = ["T1", "T2", "T3"]
+t1_days = 252
+t2_months = 10
+t3_days = [21, 63, 126, 252]
+
+[rebalance]
+day = "month_end"                 # the last trading day of each month
+lag = 1                           # trade at the next session's close (market on close)
+
+[periods]
+signals_from = "2004-09-01"
+start = "2005-01-01"              # development: the rule is chosen on 2005-2015 only
+dev_end = "2015-12-31"
+holdout_start = "2016-01-01"      # run once, after the choice, to the last stored session
+
+[costs]
+# unimatrix-zero CostModel: the fitted half-spread, square-root impact at the capital, no flat
+# commission. IBKR Pro tiered commission is charged per order instead.
+commission_per_share = 0.0035
+commission_min = 0.35
+commission_max_pct = 0.01
+
+[shares]
+min_position = 250                # dollars; a smaller rounded position is dropped
+min_shares_at_max = 2             # an ETF priced above max_weight x capital / 2 is left out
+
+[selection]
+# The rule with the best development Sharpe ratio is chosen. Sharpe ratios here are on daily
+# net returns in excess of SHY's daily total return.
+trials = 3
+
+[go]
+# All must hold.
+dev_deflated_sharpe = 0.90        # the chosen rule, against the best of 3 by luck
+holdout_sharpe = 0.40             # net, in excess of SHY
+holdout_max_drawdown = -0.20
+beat_always_on = true             # holdout Sharpe above the same book that never steps aside
+# Development robustness: the chosen rule's Sharpe stays positive with lag 2 and with every
+# cost (spread, impact, commission) doubled.
