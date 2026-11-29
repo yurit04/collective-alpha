@@ -1,4 +1,4 @@
-# nanoprobe-array (core, depends on massive-subspace-stream, vinculum)
+# nanoprobe-array (core, depends on massive-subspace-stream, vinculum, ocular-implant)
 
 Intraday bars and features from Massive minute bars, and a store of daily intraday summaries.
 User docs: README.md in this folder. Design: docs/decisions/0014-intraday.md.

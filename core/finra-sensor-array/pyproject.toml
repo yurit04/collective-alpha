@@ -5,6 +5,7 @@ description = "FINRA short interest and daily short sale volume: free public dat
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "ocular-implant",
     "exchange-calendars>=4.5",
     "httpx>=0.27",
     "polars>=1.20",
@@ -14,6 +15,9 @@ dependencies = [
 
 [project.scripts]
 sensor = "finra_sensor_array.cli:app"
+
+[tool.uv.sources]
+ocular-implant = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -30,7 +30,7 @@ A bulk download cut off on the way starts again (3 attempts).
 `backfill` and `sync` end by materializing every item's point-in-time series and the share
 counts (`series.parquet`, `shares.parquet`, about two minutes), so `series()` and `shares()`
 read instead of rebuilding from 100 million facts on every call. `cortical series` rebuilds
-them by hand; `cortical status` shows `series_current`.
+them by hand; `cortical status` says whether they are current (`--json`: `series_current`).
 
 The SEC requires a contact e-mail in the User-Agent. The default is a placeholder; to use your
 own, put it in your local `collective.toml` (outside the repo):

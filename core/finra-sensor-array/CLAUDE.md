@@ -1,4 +1,4 @@
-# finra-sensor-array (core, depends on nothing in the repo)
+# finra-sensor-array (core, depends on ocular-implant)
 
 FINRA short interest (twice monthly, from 2017-12-29) and daily off-exchange short sale volume
 (from 2009-08-03): free public data, stored as Parquet, keyed by FINRA symbols.
@@ -23,7 +23,7 @@ User docs: README.md in this folder. Design: docs/decisions/0006-finra-sensor-ar
 - `scan(dataset)`, `status()`
 - `tickers` accept Massive-style tickers (BRK.B, ABRpD) or FINRA symbols
 
-CLI: `sensor backfill short-interest|short-volume [--start --end] | sync | status | show T | service install|remove|status`.
+CLI: `sensor backfill short-interest|short-volume [--start --end] | sync | status [--json] | show T | service install|remove|status`.
 
 ## Internals (private)
 

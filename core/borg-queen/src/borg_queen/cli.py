@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 from typing import Annotated
 
 import typer
+from ocular_implant import count, duration, et_time, json_text, table, terminal_width
 
 app = typer.Typer(help="borg-queen: factor risk model (and, later, portfolio construction).",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -35,11 +35,36 @@ def build(start: Annotated[str, typer.Option(help="First month of exposures.")] 
 
 
 @app.command()
-def status() -> None:
+def status(as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False) -> None:
     """When the risk model was built and with what settings."""
     from ._model import RiskModel
 
-    typer.echo(json.dumps(RiskModel().status(), indent=2))
+    model = RiskModel()
+    info = model.status()
+    if as_json:
+        typer.echo(json_text(info))
+        return
+    if not info.get("built_at"):
+        typer.echo(f"root   {model.root}\nbuilt  not yet (`queen build`)")
+        return
+    from ._styles import FACTORS, MARKET, STYLES
+
+    factors = info.get("factors", [])
+    styles = [f for f in factors if f in STYLES]
+    sectors = [f for f in factors if f != MARKET and f not in STYLES]
+    settings = ", ".join(f"{k} {v}" for k, v in (info.get("settings") or {}).items())
+    rows = [
+        ("root", str(model.root)),
+        ("built", f"{et_time(info['built_at'])}, took {duration(info.get('seconds'))}"),
+        ("estimated", f"from {info.get('start', '-')} to {info.get('end') or 'the latest data'}"),
+        ("exposures", f"{info.get('first_month', '-')} to {info.get('last_month', '-')}"),
+        ("factor returns", f"{count(info.get('days'))} days, median R2 {info.get('median_r2', '-')}"),
+        ("factors", f"{len(factors)}: market; {len(sectors)} sectors ({', '.join(sectors)}); "
+                    f"{len(styles)} styles ({', '.join(styles)})"
+                    + ("" if len(factors) == len(FACTORS) else f" (this version has {len(FACTORS)})")),
+        ("settings", settings or "-"),
+    ]
+    typer.echo("\n".join(table(rows, terminal_width())))
 
 
 @app.command()

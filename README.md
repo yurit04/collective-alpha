@@ -17,12 +17,15 @@ DAG; **projects** use core packages and never each other.
 
 ```mermaid
 flowchart LR
-    massive[massive-subspace-stream] --> vinculum
+    ocular[ocular-implant] --> massive[massive-subspace-stream]
+    ocular --> edgar[edgar-cortical-node]
+    ocular --> finra[finra-sensor-array]
+    massive --> vinculum
     vinculum --> nanoprobe[nanoprobe-array]
     nanoprobe --> tactical[tactical-cube]
     unimatrix --> tactical
-    edgar[edgar-cortical-node] --> vinculum
-    finra[finra-sensor-array] --> vinculum
+    edgar --> vinculum
+    finra --> vinculum
     vinculum --> neural[neural-processor]
     neural --> unimatrix[unimatrix-zero]
     unimatrix --> queen[borg-queen]
@@ -33,7 +36,6 @@ flowchart LR
     vinculum --> adaptation[adaptation-matrix]
     unimatrix --> adaptation
     adaptation --> unicomplex
-    ocular[ocular-implant] --> unicomplex
 ```
 
 <sub>An arrow points from a package to one that depends on it. Indirect dependencies are left
@@ -41,6 +43,7 @@ out; `uv run python tools/check_architecture.py --graph` prints the full graph.<
 
 | Package | CLI | What it does |
 |---|---|---|
+| [`ocular-implant`](core/ocular-implant/README.md) | | How the CLIs print: aligned tables, frames with numbers in units (14.5B, $3.91T), times in ET, readable `--json`, one logging setup |
 | [`massive-subspace-stream`](core/massive-subspace-stream/README.md) | `subspace` | [Massive](https://massive.com) equity data: backfill, live stream, pandas/polars queries, security master |
 | [`edgar-cortical-node`](core/edgar-cortical-node/README.md) | `cortical` | SEC EDGAR company facts: point-in-time fundamentals and share counts by CIK |
 | [`finra-sensor-array`](core/finra-sensor-array/README.md) | `sensor` | FINRA short interest (from 2017) and daily short sale volume (from 2009) |
@@ -52,7 +55,6 @@ out; `uv run python tools/check_architecture.py --graph` prints the full graph.<
 | [`nanoprobe-array`](core/nanoprobe-array/README.md) | `nanoprobe` | Intraday: minute bars resampled on a session clock with gap rules, auction prices, per-bar features, daily intraday summaries since 2003 |
 | [`tactical-cube`](core/tactical-cube/README.md) | | Intraday backtests: lagged VWAP and auction fills, participation caps, flat-by times or overnight holds, intraday costs, a look-ahead check |
 | [`adaptation-matrix`](core/adaptation-matrix/README.md) | `adapt` | Transaction costs from trades and NBBO quotes: spreads, realized spread and price impact, the close against the quote, by minute and day; an archive measured before a smaller plan loses the data, and the fits behind the backtesters' cost models |
-| [`ocular-implant`](core/ocular-implant/README.md) | | How the CLIs print: aligned tables, frames with numbers in units (14.5B, $3.91T), times in ET, readable `--json`, one logging setup |
 | [`unicomplex`](core/unicomplex/README.md) | `collective` | Orchestration: `collective run`, every nightly sync and build in order under one lock and log (one launchd job, with same-day catch-ups); `collective status`, a read-only freshness report; `collective roots`, where every store lives |
 
 Projects:

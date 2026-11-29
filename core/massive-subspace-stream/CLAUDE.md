@@ -1,4 +1,4 @@
-# massive-subspace-stream (core, depends on nothing in the repo)
+# massive-subspace-stream (core, depends on ocular-implant)
 
 Massive (formerly Polygon.io) US equity data: download, store as Parquet, query.
 User docs: README.md in this folder.

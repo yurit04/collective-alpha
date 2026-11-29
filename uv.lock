@@ -40,6 +40,7 @@ source = { editable = "core/adaptation-matrix" }
 dependencies = [
     { name = "massive-subspace-stream" },
     { name = "numpy" },
+    { name = "ocular-implant" },
     { name = "polars" },
     { name = "pyarrow" },
     { name = "typer" },
@@ -51,6 +52,7 @@ dependencies = [
 requires-dist = [
     { name = "massive-subspace-stream", editable = "core/massive-subspace-stream" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "polars", specifier = ">=1.20" },
     { name = "pyarrow", specifier = ">=18" },
     { name = "typer", specifier = ">=0.12" },
@@ -269,6 +271,7 @@ dependencies = [
     { name = "massive-subspace-stream" },
     { name = "neural-processor" },
     { name = "numpy" },
+    { name = "ocular-implant" },
     { name = "polars" },
     { name = "typer" },
     { name = "unimatrix-zero" },
@@ -281,6 +284,7 @@ requires-dist = [
     { name = "massive-subspace-stream", editable = "core/massive-subspace-stream" },
     { name = "neural-processor", editable = "core/neural-processor" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "polars", specifier = ">=1.20" },
     { name = "typer", specifier = ">=0.12" },
     { name = "unimatrix-zero", editable = "core/unimatrix-zero" },
@@ -792,6 +796,7 @@ version = "0.1.0"
 source = { editable = "core/edgar-cortical-node" }
 dependencies = [
     { name = "httpx" },
+    { name = "ocular-implant" },
     { name = "orjson" },
     { name = "polars" },
     { name = "pyarrow" },
@@ -801,6 +806,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "orjson", specifier = ">=3.10" },
     { name = "polars", specifier = ">=1.20" },
     { name = "pyarrow", specifier = ">=18" },
@@ -858,6 +864,7 @@ source = { editable = "core/finra-sensor-array" }
 dependencies = [
     { name = "exchange-calendars" },
     { name = "httpx" },
+    { name = "ocular-implant" },
     { name = "polars" },
     { name = "pyarrow" },
     { name = "typer" },
@@ -867,6 +874,7 @@ dependencies = [
 requires-dist = [
     { name = "exchange-calendars", specifier = ">=4.5" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "polars", specifier = ">=1.20" },
     { name = "pyarrow", specifier = ">=18" },
     { name = "typer", specifier = ">=0.12" },
@@ -1662,6 +1670,7 @@ dependencies = [
     { name = "boto3" },
     { name = "exchange-calendars" },
     { name = "httpx" },
+    { name = "ocular-implant" },
     { name = "orjson" },
     { name = "pandas" },
     { name = "polars" },
@@ -1675,6 +1684,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.35" },
     { name = "exchange-calendars", specifier = ">=4.5" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "orjson", specifier = ">=3.10" },
     { name = "pandas", specifier = ">=2.2" },
     { name = "polars", specifier = ">=1.20" },
@@ -1780,6 +1790,7 @@ version = "0.1.0"
 source = { editable = "core/nanoprobe-array" }
 dependencies = [
     { name = "massive-subspace-stream" },
+    { name = "ocular-implant" },
     { name = "polars" },
     { name = "typer" },
     { name = "vinculum" },
@@ -1788,6 +1799,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "massive-subspace-stream", editable = "core/massive-subspace-stream" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "polars", specifier = ">=1.20" },
     { name = "typer", specifier = ">=0.12" },
     { name = "vinculum", editable = "core/vinculum" },
@@ -3453,6 +3465,7 @@ dependencies = [
     { name = "edgar-cortical-node" },
     { name = "finra-sensor-array" },
     { name = "massive-subspace-stream" },
+    { name = "ocular-implant" },
     { name = "polars" },
     { name = "pyarrow" },
     { name = "typer" },
@@ -3463,6 +3476,7 @@ requires-dist = [
     { name = "edgar-cortical-node", editable = "core/edgar-cortical-node" },
     { name = "finra-sensor-array", editable = "core/finra-sensor-array" },
     { name = "massive-subspace-stream", editable = "core/massive-subspace-stream" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "polars", specifier = ">=1.20" },
     { name = "pyarrow", specifier = ">=18" },
     { name = "typer", specifier = ">=0.12" },

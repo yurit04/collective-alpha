@@ -1,4 +1,4 @@
-# borg-queen (core, depends on unimatrix-zero, neural-processor, vinculum, massive-subspace-stream)
+# borg-queen (core, depends on unimatrix-zero, neural-processor, vinculum, massive-subspace-stream, ocular-implant)
 
 Risk and portfolio construction: a point-in-time factor risk model (part 1) and a cost-aware
 optimizer producing weights for unimatrix_zero.Engine.run (part 2).
@@ -33,7 +33,7 @@ User docs: README.md in this folder. Design: docs/decisions/0009-borg-queen.md.
 volume spreads or an AUM; `Portfolio.build` supplies it. Use the same CostModel in the optimizer and in
 `Engine.run`, and the same lag.
 
-CLI: `queen build | status | check`.
+CLI: `queen build | status [--json] | check`.
 
 ## Internals (private)
 

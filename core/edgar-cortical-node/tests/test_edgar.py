@@ -386,7 +386,8 @@ def test_cli_show_status_and_service_plist(loaded, settings, monkeypatch):
     assert out.exit_code == 0, out.output
     assert "ACME CORP" in out.output and "shares outstanding: 1,020,000" in out.output
     st = runner.invoke(app, ["status"])
-    assert st.exit_code == 0 and '"companies": 3' in st.output
+    assert st.exit_code == 0 and "companies       3 (" in st.output
+    assert '"companies": 3' in runner.invoke(app, ["status", "--json"]).output
     monkeypatch.setattr(_services, "cortical_executable", lambda: "/bin/cortical")
     plist = _services.build_plist(settings)
     assert plist["ProgramArguments"] == ["/bin/cortical", "sync"]

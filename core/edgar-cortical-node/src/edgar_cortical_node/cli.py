@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from ocular_implant import count, et_time, json_text, size, table, terminal_width
 
 from ._config import PLACEHOLDER_AGENT, ConfigError, Settings, load_settings
 from ._layout import Layout
@@ -40,6 +40,7 @@ def main(
     data_root: Annotated[Path | None, typer.Option(help="Override the data root (default ~/market_data/edgar).")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
+    _state.clear()   # one process can run several commands (tests): settings are per command
     _state["data_root"] = data_root
     root = logging.getLogger("edgar_cortical_node")
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
@@ -118,14 +119,41 @@ def series() -> None:
 
 
 @app.command()
-def status() -> None:
+def status(as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False) -> None:
     """Bulk file date, sync progress, number of companies, size on disk, whether the
     materialized series are current."""
     from ._store import EdgarStore
 
     info = EdgarStore(settings=_settings()).status()
-    info["facts_size"] = f"{info.pop('facts_bytes', 0) / 1e9:.2f} GB"
-    typer.echo(json.dumps(info, indent=2, default=str))
+    if as_json:
+        info["facts_size"] = f"{info.pop('facts_bytes', 0) / 1e9:.2f} GB"
+        typer.echo(json_text(info))
+        return
+    typer.echo("\n".join(table(_status_rows(info), terminal_width())))
+
+
+def _status_rows(info: dict) -> list[tuple[str, str]]:
+    """`cortical status` in words: one labelled line per thing a reader checks."""
+    rows = [("root", f"{info['root']} ({size(info.get('facts_bytes'))} of facts)")]
+    if not info.get("bulk_loaded_at"):
+        return rows + [("facts", "not loaded (`cortical backfill` loads the SEC's bulk file)")]
+    rows.append(("companies", f"{count(info.get('companies'))} ({count(info.get('profiles'))} profiles)"))
+    rows.append(("synced through", f"{info.get('sync_through', '-')}, last sync {et_time(info.get('last_sync'))}"))
+    waiting = []
+    if info.get("index_pending"):
+        waiting.append(f"daily index for {', '.join(info['index_pending'])} (asked again next sync)")
+    if info.get("retry_ciks"):
+        waiting.append(f"{len(info['retry_ciks']):,} companies to fetch again")
+    rows.append(("waiting", "; ".join(waiting) or "nothing"))
+    rows.append(("bulk file", f"the SEC's of {et_time(info.get('bulk_last_modified'))}, "
+                              f"loaded {et_time(info.get('bulk_loaded_at'))}"))
+    rows.append(("profiles file", f"the SEC's of {et_time(info.get('profiles_last_modified'))}, "
+                                  f"loaded {et_time(info.get('profiles_loaded_at'))}"))
+    rows.append(("facts", f"version {info.get('facts_version', '-')}, updated {et_time(info.get('facts_updated_at'))}"))
+    built = f"built {et_time(info.get('series_built_at'))} from facts version {info.get('series_facts_version', '-')}"
+    rows.append(("series", f"current, {built}" if info.get("series_current")
+                 else f"out of date, {built} (`cortical series` rebuilds them)"))
+    return rows
 
 
 @app.command()

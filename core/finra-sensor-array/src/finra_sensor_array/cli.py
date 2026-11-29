@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from ocular_implant import count, json_text, size, table
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import Layout
@@ -42,6 +43,7 @@ def main(
     data_root: Annotated[Path | None, typer.Option(help="Override the data root (default ~/market_data/finra).")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
+    _state.clear()   # one process can run several commands (tests): settings are per command
     _state["data_root"] = data_root
     root = logging.getLogger("finra_sensor_array")
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
@@ -100,11 +102,23 @@ def sync() -> None:
 
 
 @app.command()
-def status() -> None:
+def status(as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False) -> None:
     """What is stored."""
     from ._store import FinraStore
 
-    typer.echo(json.dumps(FinraStore(settings=_settings()).status(), indent=2, default=str))
+    info = FinraStore(settings=_settings()).status()
+    if as_json:
+        typer.echo(json_text(info))
+        return
+    typer.echo(f"root: {info['root']}\n")
+    rows = [("dataset", "days", "first", "last", "rows", "size")]
+    for name in ("short_interest", "short_volume"):
+        d = info.get(name, {})
+        rows.append((name, count(d.get("days")), d.get("first") or "-", d.get("last") or "-",
+                     count(d.get("rows")), size(d.get("bytes"))))
+    typer.echo("\n".join(table(rows, right=[1, 4, 5])))
+    if not any(info.get(n, {}).get("days") for n in ("short_interest", "short_volume")):
+        typer.echo("\nNothing stored yet: `sensor backfill short-interest`, `sensor backfill short-volume`.")
 
 
 @app.command()

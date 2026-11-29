@@ -5,6 +5,7 @@ description = "Risk and portfolio construction: a point-in-time factor risk mode
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "ocular-implant",
     "massive-subspace-stream",
     "vinculum",
     "neural-processor",
@@ -19,6 +20,7 @@ dependencies = [
 queen = "borg_queen.cli:app"
 
 [tool.uv.sources]
+ocular-implant = { workspace = true }
 massive-subspace-stream = { workspace = true }
 vinculum = { workspace = true }
 neural-processor = { workspace = true }

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from ocular_implant import count, et_time, json_text, table, terminal_width, yes_no
 
 from . import _services
 from ._config import ConfigError, Settings, load_settings
@@ -70,6 +71,7 @@ def main(
     data_root: Annotated[Path | None, typer.Option(help="Override the data root (default ~/market_data/massive).")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging.")] = False,
 ) -> None:
+    _state.clear()   # one process can run several commands (tests): settings are per command
     _state["data_root"] = data_root
     _setup_logging(verbose)
 
@@ -204,14 +206,14 @@ def status() -> None:
         import json
 
         b = json.loads(build)
-        typer.echo(f"Security master: {b['securities']:,} securities, built {b['built_at']} "
+        typer.echo(f"Security master: {b['securities']:,} securities, built {et_time(b['built_at'])} "
                    f"(bars through {b['data_end']})")
     else:
         typer.echo("Security master: not built (run `subspace identity build`)")
     info = read_status(layout)
     if info["running"]:
         last = info.get("last_status", {})
-        typer.secho(f"Stream: running (pid {info['pid']}), last message {last.get('last_message_at') or '-'}",
+        typer.secho(f"Stream: running (pid {info['pid']}), last message {et_time(last.get('last_message_at'))}",
                     fg=typer.colors.GREEN)
     else:
         reason = info.get("last_status", {}).get("stopped_reason")
@@ -379,13 +381,37 @@ def stream_stop() -> None:
 
 
 @stream_app.command("status")
-def stream_status() -> None:
+def stream_status(as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False) -> None:
     """Show whether the stream is running and what it has received."""
-    import json
-
     from ._ingest.stream import read_status
 
-    typer.echo(json.dumps(read_status(Layout(_settings().data_root)), indent=2))
+    info = read_status(Layout(_settings().data_root))
+    if as_json:
+        typer.echo(json_text(info))
+        return
+    last = info.get("last_status") or {}
+
+    def counts(d: dict | None) -> str:
+        return ", ".join(f"{k} {v:,}" for k, v in (d or {}).items()) or "-"
+
+    if info["running"]:
+        rows = [("running", f"yes, pid {info['pid']}, since {et_time(last.get('started_at'))}")]
+    else:
+        reason = last.get("stopped_reason")
+        rows = [("running", "no" + (f" (stopped: {reason})" if reason else "")
+                 + " (`subspace stream start`, or `subspace service install` to keep it running)")]
+    if last:
+        rows += [
+            ("connected", f"{yes_no(last.get('connected'))} ({count(last.get('connects'))} connects)"),
+            ("subscriptions", ", ".join(last.get("subscriptions") or []) or "-"),
+            ("last message", et_time(last.get("last_message_at"))),
+            ("last write", et_time(last.get("last_flush_at"))),
+            ("received", counts(last.get("messages"))),
+            ("rows written", counts(last.get("rows_written"))),
+            ("last error", last.get("last_error") or "none"),
+            ("as of", et_time(last.get("updated_at"))),
+        ]
+    typer.echo("\n".join(table(rows, terminal_width())))
 
 
 # ---------------------------------------------------------------------- services

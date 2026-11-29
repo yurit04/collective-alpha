@@ -40,18 +40,18 @@ Current core graph:
 
 | Package | Purpose | Depends on |
 |---|---|---|
-| `massive-subspace-stream` | Massive market data: backfill, live stream, queries, security master | nothing in repo |
-| `edgar-cortical-node` | SEC EDGAR company facts: point-in-time fundamentals (31 items) and share counts by CIK | nothing in repo |
-| `finra-sensor-array` | FINRA short interest (from 2017-12) and daily short sale volume (from 2009-08), with publication dates | nothing in repo |
-| `vinculum` | Massive x EDGAR x FINRA join: checked CIKs, successors, market cap, public float, size universes, fundamentals and short data per security | massive-subspace-stream, edgar-cortical-node, finra-sensor-array |
+| `ocular-implant` | How the CLIs print: aligned tables, Polars frames without shape/type rows, numbers with separators and units, ET times, the `--json` layout, one logging setup | nothing in repo |
+| `massive-subspace-stream` | Massive market data: backfill, live stream, queries, security master | ocular-implant |
+| `edgar-cortical-node` | SEC EDGAR company facts: point-in-time fundamentals (31 items) and share counts by CIK | ocular-implant |
+| `finra-sensor-array` | FINRA short interest (from 2017-12) and daily short sale volume (from 2009-08), with publication dates | ocular-implant |
+| `vinculum` | Massive x EDGAR x FINRA join: checked CIKs, successors, market cap, public float, size universes, fundamentals and short data per security | massive-subspace-stream, edgar-cortical-node, finra-sensor-array, ocular-implant |
 | `neural-processor` | Point-in-time signals per security (value, profitability, quality, leverage, growth, price, short interest), per-date transforms and composites | vinculum, edgar-cortical-node, massive-subspace-stream |
 | `unimatrix-zero` | Daily backtests: returns across successors with delisting exits, portfolio builders, daily engine with lag and costs, analytics, deflated Sharpe, whole shares and IBKR commission for small books | neural-processor, vinculum, massive-subspace-stream |
-| `borg-queen` | Risk model: market, sector and style factors, daily factor returns, EWMA covariance with regime adjustment, specific risk, forecasts, attribution; cost-aware optimizer (cvxpy) and rebalance loop | unimatrix-zero, neural-processor, vinculum, massive-subspace-stream |
+| `borg-queen` | Risk model: market, sector and style factors, daily factor returns, EWMA covariance with regime adjustment, specific risk, forecasts, attribution; cost-aware optimizer (cvxpy) and rebalance loop | unimatrix-zero, neural-processor, vinculum, massive-subspace-stream, ocular-implant |
 | `transwarp-conduit` | Execution through Interactive Brokers: IB contract mapping, order sheets with limits, paper-first MOC orders, journal, reconciliation | unimatrix-zero, massive-subspace-stream |
-| `nanoprobe-array` | Intraday: regular-session bar clock, minute bars resampled with gap rules, auction prices, per-bar features, daily intraday summaries store | massive-subspace-stream, vinculum |
+| `nanoprobe-array` | Intraday: regular-session bar clock, minute bars resampled with gap rules, auction prices, per-bar features, daily intraday summaries store | massive-subspace-stream, vinculum, ocular-implant |
 | `tactical-cube` | Intraday backtests: decisions at bar ends, lagged VWAP or auction fills, participation caps, flat-by times or overnight holds, intraday costs, look-ahead check; daily output in unimatrix-zero's format | nanoprobe-array, unimatrix-zero, vinculum |
-| `adaptation-matrix` | Transaction costs from trades and NBBO quotes, measured on a schedule of days before the plan loses them: quoted, effective and realized half-spreads, price impact, the close against the quote, minute quotes and signed flow, matched trades of the largest names (an archive); `adapt calibrate` fits the cost models on them (unimatrix-zero's `SPREAD_FIT`, tactical-cube's time-of-day profile) | massive-subspace-stream, vinculum, unimatrix-zero |
-| `ocular-implant` | How the CLIs print: aligned tables, Polars frames without shape/type rows, numbers with separators and units, ET times, the `--json` layout, one logging setup | nothing in repo |
+| `adaptation-matrix` | Transaction costs from trades and NBBO quotes, measured on a schedule of days before the plan loses them: quoted, effective and realized half-spreads, price impact, the close against the quote, minute quotes and signed flow, matched trades of the largest names (an archive); `adapt calibrate` fits the cost models on them (unimatrix-zero's `SPREAD_FIT`, tactical-cube's time-of-day profile) | massive-subspace-stream, vinculum, unimatrix-zero, ocular-implant |
 | `unicomplex` | Orchestration: `collective run`, every nightly sync and build in order under one lock and log (one launchd job, with same-day catch-ups of failed steps and no steps on battery); `collective status`, a read-only freshness report over the data stores; `collective roots`, every store's root (read by tools/bootstrap.sh and reset.sh) | massive-subspace-stream, edgar-cortical-node, finra-sensor-array, vinculum, nanoprobe-array, borg-queen, transwarp-conduit, adaptation-matrix, ocular-implant |
 
 Planned (not built):

@@ -10,6 +10,7 @@ from typing import Annotated
 
 import polars as pl
 import typer
+from ocular_implant import count, json_text, table, terminal_width
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import BusyError, Layout
@@ -45,6 +46,7 @@ def main(
     data_root: Annotated[Path | None, typer.Option(help="Override the data root (default ~/market_data/adaptation_matrix).")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
+    _state.clear()   # one process can run several commands (tests): settings are per command
     _state["data_root"] = data_root
     root = logging.getLogger("adaptation_matrix")
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
@@ -159,10 +161,25 @@ def calibrate(test_start: Annotated[str | None, typer.Option(help="hold out days
 
 
 @app.command()
-def status() -> None:
-    """Days measured, store size, failures."""
+def status(as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False) -> None:
+    """Days measured, store size, failures, and whether new days can still be measured."""
     m = _matrix()
-    typer.echo(json.dumps(m.status(), indent=1, default=str))
+    info = m.status()
+    if as_json:
+        typer.echo(json_text(info))
+        return
+    by_set = ", ".join(f"{k} {v:,}" for k, v in sorted(info["by_set"].items(), key=lambda kv: -kv[1]))
+    failed = info["failed"]
+    closed = m.closed()
+    rows = [
+        ("root", info["root"]),
+        ("days measured", f"{count(info['days_done'])}" + (f" ({by_set})" if by_set else "")),
+        ("range", f"{info['first'] or '-'} to {info['last'] or '-'}"),
+        ("store", f"{info['store_gb']:,.1f} GB of {info['max_store_gb']:,.0f} GB allowed"),
+        ("failed", ", ".join(str(d) for d in failed) if failed else "none"),
+        ("new days", f"closed: {closed}" if closed else "open (`adapt plan` shows what is left)"),
+    ]
+    typer.echo("\n".join(table(rows, terminal_width())))
 
 
 @app.command()

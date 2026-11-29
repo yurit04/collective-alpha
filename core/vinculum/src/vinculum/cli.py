@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from ocular_implant import count, duration, et_time, json_text, size, table, terminal_width
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import Layout
@@ -90,11 +91,45 @@ def check() -> None:
 
 
 @app.command()
-def status() -> None:
+def status(as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False) -> None:
     """When it was built, from what, and what it found."""
     info = _vinculum().status()
-    info["market_cap_size"] = f"{info.pop('market_cap_bytes', 0) / 1e9:.2f} GB"
-    typer.echo(json.dumps(info, indent=2, default=str))
+    if as_json:
+        info["market_cap_size"] = f"{info.pop('market_cap_bytes', 0) / 1e9:.2f} GB"
+        typer.echo(json_text(info))
+        return
+    typer.echo("\n".join(table(_status_rows(info), terminal_width())))
+
+
+def _counts(d: dict | None) -> str:
+    """{"verified": 23665, "filled": 2041} -> "verified 23,665, filled 2,041" (largest first)."""
+    items = sorted((d or {}).items(), key=lambda kv: -kv[1])
+    return ", ".join(f"{k.replace('_', ' ')} {v:,}" for k, v in items) or "-"
+
+
+def _status_rows(info: dict) -> list[tuple[str, str]]:
+    """`vinculum status` in words."""
+    rows = [("root", f"{info['root']} ({size(info.get('market_cap_bytes'))} of market-cap panels)")]
+    if not info.get("built_at"):
+        return rows + [("built", "not yet (`vinculum build`)")]
+    years, redone = info.get("years") or ["-", "-"], info.get("rewritten") or ["-", "-"]
+    rows += [
+        ("built", f"{et_time(info['built_at'])}, took {duration(info.get('seconds'))} "
+                  f"(rewrote {redone[0]}-{redone[1]})"),
+        ("market cap", f"{years[0]}-{years[1]}, through {info.get('through', '-')}, {count(info.get('rows'))} rows"),
+        ("CIKs", _counts(info.get("cik_status"))),
+        ("basis", _counts(info.get("basis"))),
+        ("share counts", f"{count(info.get('share_counts'))} ({count(info.get('share_jumps'))} jumps, "
+                         f"{count(info.get('unit_fixed'))} fixed by a power of 1000, "
+                         f"{count(info.get('inherited_counts'))} inherited from predecessors)"),
+        ("withheld", f"{count(info.get('implausible_counts'))} implausible share counts; "
+                     f"{count(info.get('penny_adr_days'))} penny-ADR security-days"),
+        ("splits", f"{count(info.get('splits_not_applied'))} not applied (the SEC counts disagree); "
+                   f"{count(info.get('price_only_events'))} price-only events (spin-offs)"),
+        ("public float", _counts(info.get("public_float"))),
+        ("successors", _counts(info.get("successors"))),
+    ]
+    return rows
 
 
 @app.command()

@@ -1,4 +1,4 @@
-# vinculum (core, depends on massive-subspace-stream, edgar-cortical-node, finra-sensor-array)
+# vinculum (core, depends on massive-subspace-stream, edgar-cortical-node, finra-sensor-array, ocular-implant)
 
 Joins Massive securities to SEC EDGAR companies: checked CIKs, share counts in each security's
 units, daily market cap, size universes, point-in-time fundamentals per security.
@@ -55,7 +55,7 @@ User docs: README.md in this folder. Design: docs/decisions/0004-vinculum.md.
   disagree | assumed | name | unknown | mismatch | implausible, penny_days, penny_turnover,
   penny_market_cap, thin_days)
 
-CLI: `vinculum build | check | status | show TICKER | universe DATE --top N | service install|remove|status`.
+CLI: `vinculum build | check | status [--json] | show TICKER | universe DATE --top N | service install|remove|status`.
 
 ## Internals (private)
 

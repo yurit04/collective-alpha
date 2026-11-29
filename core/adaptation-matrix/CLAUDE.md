@@ -1,4 +1,4 @@
-# adaptation-matrix (core, depends on massive-subspace-stream, vinculum, unimatrix-zero)
+# adaptation-matrix (core, depends on massive-subspace-stream, vinculum, unimatrix-zero, ocular-implant)
 
 Transaction costs measured from Massive trades and NBBO quotes: quoted, effective and realized
 half-spreads, price impact, auctions against the quote, minute quotes and signed flow, and trades
@@ -49,7 +49,7 @@ folder. Design: docs/decisions/0016-adaptation-matrix.md, 0017-cost-calibration.
   quotes; read from massive-subspace-stream's `Settings.plan_info`), or None. When closed, `run`
   starts nothing and says why in `RunResult.stopped`; `adapt plan` says so instead of estimating
 
-CLI: `adapt plan [--days] | run [--sets --limit --day] | measure-stored DAY | calibrate [--test-start --refresh] | status | show TICKER`.
+CLI: `adapt plan [--days] | run [--sets --limit --day] | measure-stored DAY | calibrate [--test-start --refresh] | status [--json] | show TICKER`.
 
 ## Internals (private)
 

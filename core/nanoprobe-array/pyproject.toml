@@ -5,6 +5,7 @@ description = "Intraday bars and features from Massive minute bars: a session cl
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "ocular-implant",
     "massive-subspace-stream",
     "vinculum",
     "polars>=1.20",
@@ -15,6 +16,7 @@ dependencies = [
 nanoprobe = "nanoprobe_array.cli:app"
 
 [tool.uv.sources]
+ocular-implant = { workspace = true }
 massive-subspace-stream = { workspace = true }
 vinculum = { workspace = true }
 

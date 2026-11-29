@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 from typing import Annotated
 
 import typer
+from ocular_implant import count, et_time, json_text, table, terminal_width
 
 app = typer.Typer(help="nanoprobe-array: intraday bars, features and daily intraday summaries.",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -42,10 +42,18 @@ def status(as_json: Annotated[bool, typer.Option("--json")] = False) -> None:
 
     s = Nanoprobe().status()
     if as_json:
-        typer.echo(json.dumps(s, indent=1))
+        typer.echo(json_text(s))
         return
-    for k, v in s.items():
-        typer.echo(f"  {k:<17} {v}")
+    rows = [("root", s["root"])]
+    if not s["years"]:
+        rows.append(("summaries", "none yet (`nanoprobe build`)"))
+    else:
+        rows += [("built", et_time(s["built_at"])),
+                 ("summaries", f"{s['first_date']} to {s['last_date']}: {s['years']} years, {count(s['rows'])} rows")]
+    rows.append(("minute bars", f"through {s['minute_bars_last']}" if s["minute_bars_last"] else "none stored"))
+    if s["behind"] is not None:
+        rows.append(("behind", "yes: `nanoprobe build` catches up" if s["behind"] else "no"))
+    typer.echo("\n".join(table(rows, terminal_width())))
 
 
 @app.command()
