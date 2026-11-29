@@ -36,6 +36,8 @@ description: Scaffold a new independent research or strategy project under proje
    package (or a function in an existing one) instead.
 4. Read market data through `massive_subspace_stream.Store` (see the `query-market-data` skill).
    Large outputs (backtest results, models) go outside the repo or in a git-ignored folder.
+   A command-line script prints the way the core CLIs do ("CLI output" in the root `CLAUDE.md`;
+   declare `ocular-implant`).
 5. `uv sync --all-packages`, `uv run pytest projects/<name>`, `uv run python tools/check_architecture.py`.
 6. If the project needs third-party versions that conflict with the workspace, discuss moving it
    out of the workspace (path dependencies on core) rather than changing shared pins.

@@ -61,3 +61,27 @@ def test_clis_log_through_ocular_implant():
         elif "setup_logging(" not in text and "logging" in text:
             own.append(f"{f.relative_to(ROOT)} (no setup_logging)")
     assert not own, own
+
+
+DATE_PARAMS = {"start", "end", "day", "on", "since", "test_start"}
+
+
+def test_cli_dates_and_errors_go_through_ocular_implant():
+    """Every date option or argument of a command is checked by ocular_implant.day_option (a
+    usage error, not a traceback), and no CLI keeps its own `_fail` (decision 0019)."""
+    found, bad = 0, []
+    for f in sorted(ROOT.glob("core/*/src/*/cli.py")):
+        tree = ast.parse(f.read_text())
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef):
+                continue
+            if fn.name == "_fail":
+                bad.append(f"{f.relative_to(ROOT)}: def _fail (use ocular_implant.fail)")
+            if not any("command" in ast.unparse(d) for d in fn.decorator_list):
+                continue
+            for arg in fn.args.args + fn.args.kwonlyargs:
+                if arg.arg in DATE_PARAMS:
+                    found += 1
+                    if "day_option" not in ast.unparse(arg.annotation or ast.Constant(None)):
+                        bad.append(f"{f.relative_to(ROOT)}: {fn.name}({arg.arg}) without day_option")
+    assert found >= 20 and not bad, bad

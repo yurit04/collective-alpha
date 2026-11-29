@@ -51,3 +51,8 @@ description: Scaffold a new core package under core/ (e.g. features, backtesting
    `core/unicomplex/src/unicomplex/_roots.py`, so `tools/reset.sh` deletes it and the Linux units
    see it. If it needs a first-time download or build, add a step to `tools/bootstrap.sh`; if it
    needs a nightly one, add a `Step` to unicomplex's `STEPS`.
+9. If the module has a CLI (typer, a `[project.scripts]` entry): declare `ocular-implant` and
+   follow "CLI output" in the root `CLAUDE.md`: `setup_logging` in the app callback, `status`
+   in words with `--json`, frames through `frame_text`, `day_option` on every date parameter,
+   `fail` for what is not found (`tests/test_shared_helpers.py` checks `setup_logging`,
+   `day_option` and `fail`).

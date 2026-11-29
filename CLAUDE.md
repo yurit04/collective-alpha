@@ -120,3 +120,31 @@ tools/reset.sh --dry-run               # what a reset would stop and delete
 - Every core package has a `CLAUDE.md` describing its public API, so other packages
   never need to read its internals.
 - Record notable design choices in `docs/decisions/NNNN-title.md`.
+
+## CLI output
+
+Every CLI prints through `ocular-implant` (declare it; API in `core/ocular-implant/CLAUDE.md`,
+why in `docs/decisions/0019-ocular-implant.md`). Never format by hand what it already does.
+
+- **For people by default.** Labelled lines (`table(rows, terminal_width())`) or a frame through
+  `frame_text(df, width=terminal_width())`; never `print(df)`, a dict or raw JSON. Say it in
+  words: "none yet (`nanoprobe build`)" rather than 0 or null, and name the command that fixes
+  a problem in the row that shows it.
+- **`--json` for the data**: the dict or rows the Python method returns, through `json_text`.
+  Output a script reads keeps a fixed format of its own (`collective roots --tsv`).
+- **Times on screen in ET** (`et_time`, to the minute); stores and `--json` keep UTC. Numbers
+  through `count`, `compact` (`money=` columns get `$`), `size`, `duration`.
+- **Wrap only on a terminal**: pass `terminal_width()`, which is None when piped (one line per row).
+- **A job ends with a short report** of what it did (rows, days, sizes, time) or the store's
+  status rows, not its result object. Checks print through `check_text` and exit 1 on a failure.
+- **Errors, never tracebacks, for what the user typed or what is not there yet**: every date
+  option or argument gets `callback=day_option` (usage error, exit 2); a store not built, an
+  unknown ticker or CIK, or a day without data is `fail("what was not found; what to run or
+  pass instead")` (exit 1). Fix a crash on empty data where the data is wrong (an empty read
+  keeps its columns), not with a `try` around it. Bugs still raise.
+- **Logging**: `setup_logging(package, verbose, log_file=...)` in the app callback; log lines
+  for progress (stderr), `typer.echo` for the result (stdout).
+- **`service status`** goes through `job_state`, `job_schedule` and `job_rows`.
+- **Tests**: `CliRunner` on a tmp root; assert on lines and on the parsed `--json`.
+  `tests/test_shared_helpers.py` checks that every CLI logs through `setup_logging`, every date
+  parameter has `day_option` and none keeps its own `_fail`.
