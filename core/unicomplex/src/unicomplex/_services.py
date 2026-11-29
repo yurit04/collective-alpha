@@ -149,13 +149,69 @@ def remove() -> bool:
     return False
 
 
-def status() -> dict[str, Any]:
+WEEKDAYS = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")   # launchd: 0 and 7 are Sunday
+
+
+def status(settings: Settings | None = None) -> dict[str, Any]:
+    """The job as launchd and its plist have it: installed, loaded, state (pid while running),
+    last exit code, the schedule (weekdays, times), the log, and the old per-package schedules
+    still installed. With `settings`, `matches_settings` says whether the installed schedule is
+    still the configured one (False: `collective service install` applies the change)."""
     result = _launchctl("print", f"gui/{os.getuid()}/{LABEL}")
-    info: dict[str, Any] = {"installed": plist_path().exists(), "loaded": result.returncode == 0}
+    path = plist_path()
+    info: dict[str, Any] = {"installed": path.exists(), "loaded": result.returncode == 0, "plist": str(path)}
     for line in result.stdout.splitlines():
         line = line.strip()
         if line.startswith(("state =", "pid =", "last exit code =")):
             key, _, value = line.partition(" = ")
             info.setdefault(key.replace(" ", "_"), value)
+    if info["installed"]:
+        try:
+            plist = plistlib.loads(path.read_bytes())
+        except (OSError, plistlib.InvalidFileException):
+            plist = {}
+        starts = plist.get("StartCalendarInterval", [])
+        info["weekdays"] = sorted({s["Weekday"] for s in starts if "Weekday" in s})
+        info["times"] = sorted({f"{s.get('Hour', 0):02d}:{s.get('Minute', 0):02d}" for s in starts})
+        info["log"] = plist.get("StandardOutPath")
+        if settings is not None:
+            info["matches_settings"] = info["times"] == sorted(settings.schedule_times())
     info["old_schedules"] = old_installed()
     return info
+
+
+def _days(weekdays: list[int]) -> str:
+    """[2, 3, 4, 5, 6] -> Tue-Sat; anything not a run of days is listed."""
+    if not weekdays:
+        return "every day"
+    if len(weekdays) > 2 and weekdays == list(range(weekdays[0], weekdays[-1] + 1)):
+        return f"{WEEKDAYS[weekdays[0]]}-{WEEKDAYS[weekdays[-1]]}"
+    return ", ".join(WEEKDAYS[d] for d in weekdays)
+
+
+def render_status(info: dict[str, Any], width: int | None = None) -> str:
+    """`status()` as labelled lines, with what to do when something is off."""
+    from ._text import table
+
+    if not info["installed"]:
+        rows = [("job", LABEL), ("installed", "no (`collective service install` installs it)")]
+    else:
+        state = info.get("state", "unknown")
+        if info.get("pid"):
+            state += f", pid {info['pid']}"
+        if info.get("last_exit_code") not in (None, ""):
+            state += f"; last exit code {info['last_exit_code']}"
+        schedule = f"{_days(info.get('weekdays', []))} at {', '.join(info.get('times', [])) or '-'}"
+        if info.get("matches_settings") is False:
+            schedule += " (collective.toml now says otherwise: `collective service install` applies it)"
+        rows = [("job", LABEL),
+                ("installed", f"yes, {info['plist']}"),
+                ("loaded", "yes" if info["loaded"] else
+                 f"no (launchd does not know it: `launchctl bootstrap gui/{os.getuid()} {info['plist']}`)"),
+                ("state", state if info["loaded"] else "-"),
+                ("schedule", schedule),
+                ("log", info.get("log") or "-")]
+    old = info.get("old_schedules") or []
+    rows.append(("old schedules", ", ".join(old) + " (`collective service install --replace` removes them)"
+                 if old else "none"))
+    return "\n".join(table(rows, width))

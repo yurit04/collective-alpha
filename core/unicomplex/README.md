@@ -68,7 +68,7 @@ vinculum, nanoprobe and queen after it), or nothing. Design: decision 0018.
 
 ```bash
 uv run collective service install --replace   # removes the four per-package schedules first
-uv run collective service status
+uv run collective service status            # installed? loaded? last exit code, schedule, log
 uv run collective service remove
 ```
 

@@ -696,3 +696,33 @@ def test_dry_run_report_names_programs_once_and_flags_missing_ones(tmp_path):
     assert render_dry_run(catch_up, tmp_path).startswith(
         "dry run (nothing was run): a catch-up of 20261104-063000, the steps it left failed or deferred")
     assert render_dry_run(RunResult("dry-run"), tmp_path).endswith(": nothing to do")
+
+
+def test_service_status_reads_the_installed_plist_and_reports_in_words(tmp_path, monkeypatch):
+    import plistlib
+
+    monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
+    printed = "\tstate = not running\n\truns = 3\n\tlast exit code = 0\n\t\tstate = active\n"
+    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
+    info = _services.status(Settings(data_root=tmp_path / "uc"))
+    assert info["installed"] is False and "matches_settings" not in info
+    text = _services.render_status(info)
+    assert "installed      no (`collective service install` installs it)" in text
+    assert not any(line.startswith("schedule ") for line in text.splitlines())
+
+    plist = _services.build_plist(Settings(data_root=tmp_path / "uc", catch_up_times=("08:30",)),
+                                  roots={})
+    _services.plist_path().write_bytes(plistlib.dumps(plist))
+    (tmp_path / "com.collective-alpha.cortical.sync.plist").write_bytes(b"")
+    info = _services.status(Settings(data_root=tmp_path / "uc", catch_up_times=("08:30",)))
+    assert info["state"] == "not running" and info["last_exit_code"] == "0"
+    assert info["weekdays"] == [2, 3, 4, 5, 6] and info["times"] == ["06:30", "08:30"]
+    assert info["matches_settings"] is True and info["old_schedules"] == ["edgar sync"]
+    lines = _services.render_status(info).splitlines()
+    assert "state          not running; last exit code 0" in lines
+    assert "schedule       Tue-Sat at 06:30, 08:30" in lines
+    assert lines[-1].startswith("old schedules  edgar sync (`collective service install --replace`")
+
+    info = _services.status(Settings(data_root=tmp_path / "uc", catch_up_times=("09:00",)))
+    assert info["matches_settings"] is False
+    assert "collective.toml now says otherwise" in _services.render_status(info)

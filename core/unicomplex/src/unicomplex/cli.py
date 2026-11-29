@@ -160,11 +160,17 @@ def service_remove() -> None:
 
 
 @service_app.command("status")
-def service_status() -> None:
-    """Show the launchd job's state and any per-package schedules still installed."""
+def service_status(
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
+) -> None:
+    """Show the launchd job: installed and loaded, its state and last exit code, its schedule
+    (and whether collective.toml still says the same), its log, and any per-package schedules
+    still installed."""
     from . import _services
+    from ._config import load_settings
 
-    typer.echo(json.dumps(_services.status(), indent=1))
+    info = _services.status(load_settings())
+    typer.echo(json.dumps(info, indent=1) if as_json else _services.render_status(info, _terminal_width()))
 
 
 if __name__ == "__main__":
