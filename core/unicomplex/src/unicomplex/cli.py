@@ -72,11 +72,9 @@ def run(
     except ValueError as exc:
         _fail(str(exc), 2)
     if res.status == "dry-run":
-        if res.mode == "catch-up":
-            typer.echo(f"catch-up of {res.catch_up_of}:")
-        for st in res.steps:
-            typer.echo(f"  {st.name:<10} {' '.join(st.command)}   # {st.detail}")
-        typer.echo(f"log and history under {runner.root}")
+        from ._runner import render_dry_run
+
+        typer.echo(render_dry_run(res, runner.root, _terminal_width()))
     elif res.status in ("skipped", "locked"):
         typer.echo(res.detail)
     else:

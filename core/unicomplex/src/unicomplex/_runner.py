@@ -549,3 +549,26 @@ def render_runs(rows: list[dict[str, Any]], width: int | None = None) -> str:
         out.append((r.get("run_id", "?"), r.get("status", "?"), duration(took) if took is not None else "-",
                     kind, text))
     return "\n".join(table(out, width))
+
+
+def render_dry_run(res: RunResult, root: Path, width: int | None = None) -> str:
+    """What `collective run --dry-run` would do: the kind of run, then one row per step (its
+    command by program name, and what it does), then where the programs and the log are."""
+    from ._text import table
+
+    n = len(res.steps)
+    kind = {"catch-up": f"a catch-up of {res.catch_up_of}, the steps it left failed or deferred",
+            "partial": f"a partial run, {n} of {len(STEPS)} steps"}.get(res.mode, f"the full run, all {n} steps in order")
+    head = f"dry run (nothing was run): {kind}"
+    if not res.steps:
+        return f"{head}: nothing to do"
+    rows, folders = [("step", "command", "what it does")], []
+    for st in res.steps:
+        program = Path(st.command[0])
+        if program.is_absolute() and str(program.parent) not in folders:
+            folders.append(str(program.parent))
+        rows.append((st.name, " ".join([program.name, *st.command[1:]]), st.detail))
+    lines = [head, "", *table(rows, width), ""]
+    lines += [f"programs from {folder}" for folder in folders]
+    lines.append(f"log and history under {root}")
+    return "\n".join(lines)

@@ -676,3 +676,23 @@ def test_runs_table_groups_steps_by_outcome():
                              "deferred (on battery power): finra")
     wrapped = render_runs(rows, width=110).splitlines()
     assert len(wrapped) > len(lines) and all(len(line) <= 110 for line in wrapped)
+
+
+def test_dry_run_report_names_programs_once_and_flags_missing_ones(tmp_path):
+    from unicomplex._runner import RunResult, StepResult, render_dry_run
+
+    bin_ = tmp_path / ".venv" / "bin"
+    res = RunResult("dry-run", steps=[
+        StepResult("massive", [str(bin_ / "subspace"), "sync"], "skipped", detail="bars " * 30),
+        StepResult("edgar", ["cortical", "sync"], "skipped", detail="cannot find `cortical`")])
+    lines = render_dry_run(res, tmp_path / "uc", width=100).splitlines()
+    assert lines[0] == "dry run (nothing was run): the full run, all 2 steps in order"
+    assert lines[2].split() == ["step", "command", "what", "it", "does"]
+    assert lines[3].startswith("massive  subspace sync  bars") and all(len(line) <= 100 for line in lines[:-2])
+    assert any(line.startswith("edgar    cortical sync  cannot find `cortical`") for line in lines)
+    assert lines[-2:] == [f"programs from {bin_}", f"log and history under {tmp_path / 'uc'}"]
+    catch_up = RunResult("dry-run", full=False, mode="catch-up", catch_up_of="20261104-063000",
+                         steps=res.steps[:1])
+    assert render_dry_run(catch_up, tmp_path).startswith(
+        "dry run (nothing was run): a catch-up of 20261104-063000, the steps it left failed or deferred")
+    assert render_dry_run(RunResult("dry-run"), tmp_path).endswith(": nothing to do")
