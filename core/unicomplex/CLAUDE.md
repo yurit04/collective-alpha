@@ -23,7 +23,7 @@ CLI: `collective status [--json]` (exit 1 when anything is stale or missing),
 `collective run [--only a,b] [--skip c] [--force] [--dry-run] [--quiet] [--scheduled]` (exit 1 when a step
 failed; `--scheduled` is what the job runs), `collective runs [-n N] [--json]` (a table: run, status, took, kind, steps grouped by outcome), `collective roots [--json | --tsv]` (an aligned table with a header; `--tsv`: name, kind, env, path,
 tab-separated, read by tools/reset.sh and tools/bootstrap.sh, so keep the columns),
-`collective service install [--replace] | remove | status [--json]` (status: installed, loaded, state and last exit code, the installed schedule and whether collective.toml still matches it, the log, old schedules).
+`collective service install [--replace] | remove | status [--json]` (install ends with the status report; status: installed, loaded, state and last exit code, the installed schedule and whether collective.toml still matches it, the log, old schedules).
 
 ## Internals (private)
 

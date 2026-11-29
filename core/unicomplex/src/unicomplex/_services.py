@@ -199,8 +199,11 @@ def render_status(info: dict[str, Any], width: int | None = None) -> str:
         state = info.get("state", "unknown")
         if info.get("pid"):
             state += f", pid {info['pid']}"
-        if info.get("last_exit_code") not in (None, ""):
-            state += f"; last exit code {info['last_exit_code']}"
+        code = info.get("last_exit_code")
+        if code == "(never exited)":           # launchd's words for a job loaded but not run since
+            state += "; has not run yet"
+        elif code not in (None, ""):
+            state += f"; last exit code {code}"
         schedule = f"{_days(info.get('weekdays', []))} at {', '.join(info.get('times', [])) or '-'}"
         if info.get("matches_settings") is False:
             schedule += " (collective.toml now says otherwise: `collective service install` applies it)"

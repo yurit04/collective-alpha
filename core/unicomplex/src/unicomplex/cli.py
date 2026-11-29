@@ -136,19 +136,20 @@ def service_install(
         help="First remove the per-package sync/build schedules (never the Massive stream).")] = False,
 ) -> None:
     """Install the launchd job: `collective run --scheduled` Tue-Sat at the run time (06:30) and
-    at each catch-up time."""
+    at each catch-up time. Then shows the job as `collective service status` does."""
     from . import _services
     from ._config import load_settings
 
     s = load_settings()
     try:
-        path, removed = _services.install(s, replace=replace)
+        _, removed = _services.install(s, replace=replace)
     except RuntimeError as exc:
         _fail(str(exc))
-    for name in removed:
-        typer.echo(f"removed the old {name} schedule")
-    typer.secho(f"installed {_services.LABEL}: {path} (Tue-Sat {', '.join(s.schedule_times())})",
+    typer.secho("installed the nightly job"
+                + (f", after removing the old schedules: {', '.join(removed)}" if removed else ""),
                 fg=typer.colors.GREEN)
+    typer.echo("")
+    typer.echo(_services.render_status(_services.status(s), _terminal_width()))
 
 
 @service_app.command("remove")

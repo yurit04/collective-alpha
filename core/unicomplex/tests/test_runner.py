@@ -383,6 +383,34 @@ def test_replace_removes_old_schedules_through_their_own_cli(tmp_path, monkeypat
     assert path.exists() and json.dumps(_services.old_installed()) == "[]"
 
 
+
+def test_service_install_cli_reports_the_job_as_status_does(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    from unicomplex import cli
+
+    monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
+    monkeypatch.setattr(_services, "executable", lambda name: f"/venv/bin/{name}")
+    monkeypatch.setattr(_services, "data_roots", lambda: {})
+    (tmp_path / "com.collective-alpha.vinculum.build.plist").write_text("")
+
+    def fake_run(argv, **kw):
+        (tmp_path / "com.collective-alpha.vinculum.build.plist").unlink()
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(_services.subprocess, "run", fake_run)
+    printed = "\tstate = not running\n\tlast exit code = (never exited)\n"
+    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
+    monkeypatch.setenv("UNICOMPLEX_DATA_ROOT", str(tmp_path / "uc"))
+    r = CliRunner().invoke(cli.app, ["service", "install", "--replace"])
+    assert r.exit_code == 0, r.output
+    lines = r.output.splitlines()
+    assert lines[0] == "installed the nightly job, after removing the old schedules: vinculum build"
+    assert lines[1] == "" and lines[2].split() == ["job", _services.LABEL]
+    assert "loaded         yes" in lines and "state          not running; has not run yet" in lines
+    assert any(line.startswith("schedule       Tue-Sat at 06:30") for line in lines)
+    assert lines[-1] == "old schedules  none"
+
+
 # ------------------------------------------------------------------ CLI
 def test_cli_run(tmp_path, monkeypatch):
     from typer.testing import CliRunner
