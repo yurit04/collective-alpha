@@ -3340,6 +3340,7 @@ source = { editable = "core/transwarp-conduit" }
 dependencies = [
     { name = "ib-async" },
     { name = "massive-subspace-stream" },
+    { name = "ocular-implant" },
     { name = "polars" },
     { name = "typer" },
     { name = "unimatrix-zero" },
@@ -3349,6 +3350,7 @@ dependencies = [
 requires-dist = [
     { name = "ib-async", specifier = ">=2.0" },
     { name = "massive-subspace-stream", editable = "core/massive-subspace-stream" },
+    { name = "ocular-implant", editable = "core/ocular-implant" },
     { name = "polars", specifier = ">=1.20" },
     { name = "typer", specifier = ">=0.12" },
     { name = "unimatrix-zero", editable = "core/unimatrix-zero" },

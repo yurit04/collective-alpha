@@ -14,7 +14,16 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from ocular_implant import count, et_time, job_rows, json_text, table, terminal_width, yes_no
+from ocular_implant import (
+    count,
+    et_time,
+    frame_text,
+    job_rows,
+    json_text,
+    table,
+    terminal_width,
+    yes_no,
+)
 
 from . import _services
 from ._config import ConfigError, Settings, load_settings
@@ -525,19 +534,17 @@ def identity_show(ticker: Annotated[str, typer.Argument(help="A ticker or securi
         _fail(f"{ticker}: not in the security master")
     rows = master.filter(pl.col("security_id").is_in(ids.to_list())).sort("security_id", "valid_from").select(
         "security_id", "ticker", "valid_from", "valid_to", "name", "type", "cik", "method", "linked_by")
-    _show(rows, None, 50)
+    _show(rows, None, 50, last=False)
 
 
 # ---------------------------------------------------------------------- query
-def _show(df, csv: Path | None, rows: int) -> None:
-    import polars as pl
-
+def _show(df, csv: Path | None, rows: int, last: bool = True) -> None:
+    """Print a frame as a table (the last `rows` rows; times in ET), or write all of it to `csv`."""
     if csv:
         df.write_csv(csv)
         typer.echo(f"wrote {df.height:,} rows to {csv}")
         return
-    with pl.Config(tbl_rows=rows, tbl_cols=20, tbl_width_chars=200):
-        typer.echo(df)
+    typer.echo(frame_text(df, rows=rows, width=terminal_width(), last=last))
 
 
 @query_app.command("bars")

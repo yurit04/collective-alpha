@@ -10,9 +10,11 @@ from typing import Annotated
 
 import polars as pl
 import typer
+from ocular_implant import frame_text, terminal_width
 
 app = typer.Typer(help="transwarp-conduit: execution through Interactive Brokers (paper first).",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
+_state: dict = {}   # options of the command being run (set by the callback)
 SHOW = ["ticker", "action", "trade_shares", "price", "trade_value", "post_weight", "est_cost_bps", "status", "note"]
 
 
@@ -26,14 +28,15 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
         h = logging.StreamHandler(sys.stderr)
         h.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%H:%M:%S"))
         root.addHandler(h)
-    app.info = {"port": port}
+    _state.clear()
+    _state["port"] = port
 
 
 def _conduit():
     from ._conduit import Conduit
     from ._config import load_settings
 
-    over = {"port": app.info["port"]} if getattr(app, "info", {}).get("port") else {}
+    over = {"port": _state["port"]} if _state.get("port") else {}
     return Conduit(load_settings(**over))
 
 
@@ -61,8 +64,8 @@ def _targets(path: Path, on: str | None) -> pl.DataFrame:
 
 def _print_sheet(sheet, rows: int = 25) -> None:
     typer.echo(json.dumps(sheet.summary(), indent=1, default=str))
-    with pl.Config(tbl_rows=rows, tbl_width_chars=160, tbl_cols=12, float_precision=4):
-        typer.echo(sheet.orders.filter(pl.col("status") != "none").select(SHOW).head(rows))
+    orders = sheet.orders.filter(pl.col("status") != "none").select(SHOW)
+    typer.echo(frame_text(orders, rows=rows, width=terminal_width(), last=False, money={"trade_value"}))
 
 
 @app.command()
@@ -83,10 +86,10 @@ def contracts(targets: Path, on: Annotated[str | None, typer.Option(help="Rebala
             return c.book.resolve(t["security_id"].to_list(), c.today(), b, refresh=refresh)
 
     res = _run(go)
-    typer.echo(res.group_by("status").len().sort("len", descending=True))
-    with pl.Config(tbl_rows=50, tbl_width_chars=200):
-        typer.echo(res.filter(~pl.col("status").is_in(["ok", "override"]))
-                   .select("security_id", "ticker", "status", "note"))
+    typer.echo(frame_text(res.group_by("status").len("names").sort("names", descending=True), rows=None))
+    bad = res.filter(~pl.col("status").is_in(["ok", "override"])).select("security_id", "ticker", "status", "note")
+    if bad.height:
+        typer.echo("\ncannot be traded:\n" + frame_text(bad, rows=50, width=terminal_width(), last=False))
 
 
 @app.command()
@@ -121,21 +124,24 @@ def submit(sheet_id: str, live: Annotated[bool, typer.Option(help="Allow a live 
         kind = "LIVE" if live else "paper"
         typer.confirm(f"Send {sheet.to_send.height} {kind} {sheet.order_type} orders?", abort=True)
     placed = _run(lambda: c.submit(sheet_id, live=live))
-    typer.echo(placed.group_by("status").len())
+    typer.echo(frame_text(placed.group_by("status").len("orders"), rows=None))
 
 
 @app.command()
 def orders(sheet_id: Annotated[str | None, typer.Argument()] = None) -> None:
     """Orders from this package (open and today's completed), optionally for one sheet."""
-    with pl.Config(tbl_rows=60, tbl_width_chars=200):
-        typer.echo(_run(lambda: _conduit().orders(sheet_id)))
+    typer.echo(frame_text(_run(lambda: _conduit().orders(sheet_id)), rows=60, width=terminal_width()))
 
 
 @app.command()
 def fills() -> None:
     """Pull today's executions into the journal and show the latest."""
-    with pl.Config(tbl_rows=40, tbl_width_chars=200):
-        typer.echo(_run(lambda: _conduit().sync_fills()).tail(40))
+    from ._config import mask
+
+    fills = _run(lambda: _conduit().sync_fills())
+    if "account" in fills.columns:                                  # account ids are printed masked
+        fills = fills.with_columns(pl.col("account").map_elements(mask, return_dtype=pl.String))
+    typer.echo(frame_text(fills, rows=40, width=terminal_width(), decimals={"commission": 2}))
 
 
 @app.command()
@@ -146,8 +152,8 @@ def reconcile(sheet_id: str) -> None:
     typer.echo(f"{r.height} names, {int((r['diff'] != 0).sum())} position mismatches, "
                f"{int((r['unfilled'] != 0).sum())} not fully filled, "
                f"median slippage {r['slippage_bps'].median() or 0:.1f} bp")
-    with pl.Config(tbl_rows=40, tbl_width_chars=200):
-        typer.echo(bad if bad.height else r.head(10))
+    typer.echo(frame_text(bad if bad.height else r, rows=40 if bad.height else 10, width=terminal_width(),
+                          last=False, decimals={"commission": 2, "slippage_bps": 1}))
 
 
 @app.command()

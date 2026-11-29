@@ -187,3 +187,22 @@ def test_service_plist(settings):
     plist = _services.build_plist(settings)
     assert plist["Label"] == "com.collective-alpha.sensor.sync"
     assert plist["ProgramArguments"][-1] == "sync"
+
+
+def test_show_prints_both_datasets_as_plain_tables(tmp_path, monkeypatch):
+    from finra_sensor_array import cli
+    from typer.testing import CliRunner
+
+    monkeypatch.delenv("COLLECTIVE_CONFIG", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FINRA_DATA_ROOT", str(tmp_path / "finra"))
+    fake = FakeClient(si={"2025-09-30": [si_row("AAPL", 1_500_000, "NNM")], "2025-10-15": [si_row("AAPL", 60, "NNM")]})
+    Ingestor(load_settings(), client=fake, today=lambda: D(2025, 10, 27)).short_interest(D(2025, 9, 26),
+                                                                                         D(2025, 10, 27))
+    out = CliRunner().invoke(cli.app, ["show", "AAPL", "--rows", "1"]).output
+    si, sv = out.split("\n\nshort volume")
+    lines = si.splitlines()
+    assert lines[0] == "short interest:" and lines[1].split()[0] == "settlement_date"
+    assert lines[2].split()[:5] == ["2025-10-15", "2025-10-24", "AAPL", "NNM", "60"]
+    assert lines[-1] == "2 rows; showing the last 1" and "shape:" not in out
+    assert sv.startswith(":")                                     # nothing stored: says so

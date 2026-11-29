@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from ocular_implant import count, job_rows, json_text, size, table, terminal_width
+from ocular_implant import count, frame_text, job_rows, json_text, size, table, terminal_width
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import Layout
@@ -126,21 +126,20 @@ def show(
     rows: Annotated[int, typer.Option()] = 6,
 ) -> None:
     """The latest short interest and short sale volume for a symbol."""
-    import polars as pl
-
     from ._store import FinraStore
 
     store = FinraStore(settings=_settings())
-    with pl.Config(tbl_rows=rows * 2, tbl_width_chars=160):
-        for name, cols in (("short_interest", ["settlement_date", "published_date", "symbol", "market",
-                                               "short_interest", "avg_daily_volume", "days_to_cover"]),
-                           ("short_volume", ["date", "symbol", "short_volume", "total_volume", "markets"])):
-            try:
-                df = getattr(store, name)(ticker).select(cols).tail(rows)
-            except FileNotFoundError as exc:
-                typer.echo(f"{name}: {exc}")
-                continue
-            typer.echo(f"{name}:\n{df}")
+    parts = []
+    for name, cols in (("short interest", ["settlement_date", "published_date", "symbol", "market",
+                                           "short_interest", "avg_daily_volume", "days_to_cover"]),
+                       ("short volume", ["date", "symbol", "short_volume", "total_volume", "markets"])):
+        try:
+            df = getattr(store, name.replace(" ", "_"))(ticker).select(cols)
+        except FileNotFoundError as exc:
+            parts.append(f"{name}: {exc}")
+            continue
+        parts.append(f"{name}:\n{frame_text(df, rows=rows, width=terminal_width())}")
+    typer.echo("\n\n".join(parts))
 
 
 @service_app.command("install")

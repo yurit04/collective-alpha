@@ -447,3 +447,34 @@ def test_paper_gateway_read_only():
     with c.session() as b:
         r = c.book.resolve(["BBG000B9XRY4", "BBG000DWG505"], c.today(), b)       # AAPL, BRK.B
     assert set(r["status"]) == {"ok"}
+
+
+def test_cli_read_commands_print_plain_tables(tmp_path, monkeypatch):
+    from transwarp_conduit import cli
+    from typer.testing import CliRunner
+
+    b = sim()
+    c = conduit(tmp_path, b)
+    monkeypatch.setattr(cli, "_conduit", lambda: c)
+    sheet = c.plan(targets(AAPL=0.02, MSFT=-0.02, XOM=0.01))
+    run = CliRunner()
+
+    out = run.invoke(cli.app, ["show", sheet.sheet_id]).output
+    lines = out.splitlines()
+    header = next(i for i, line in enumerate(lines) if line.startswith("ticker"))
+    assert lines[header].split() == ["ticker", "action", "trade_shares", "price", "trade_value", "post_weight",
+                                     "est_cost_bps", "status", "note"]
+    aapl = next(line for line in lines[header:] if line.startswith("AAPL")).split()
+    assert aapl[:5] == ["AAPL", "BUY", "100", "200", "$20.0K"]   # whole prices: no decimals and aapl[5] == "0.0200"
+    assert "shape:" not in out and "┌" not in out
+
+    c.submit(sheet.sheet_id)                       # SimBroker: in memory
+    b.fill(PRICES)
+    for command in (["orders"], ["fills"], ["reconcile", sheet.sheet_id]):
+        r = run.invoke(cli.app, command)
+        assert r.exit_code == 0, (command, r.output)
+        assert "shape:" not in r.output and "┌" not in r.output and "AAPL" in r.output
+    fills = run.invoke(cli.app, ["fills"]).output
+    assert "DU0000001" not in fills and "DU***0001" in fills                # the account id masked
+    assert run.invoke(cli.app, ["reconcile", sheet.sheet_id]).output.startswith(
+        "3 names, 0 position mismatches, 0 not fully filled")

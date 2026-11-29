@@ -12,6 +12,7 @@ from ocular_implant import (
     count,
     duration,
     et_time,
+    frame_text,
     job_rows,
     json_text,
     size,
@@ -156,14 +157,18 @@ def show(
     if mc.is_empty():
         _fail(f"no rows for {ticker}")
     sid = mc["security_id"][0]
-    typer.echo(f"{ticker} = {sid}")
-    with pl.Config(tbl_rows=50, tbl_width_chars=200, fmt_str_lengths=40):
-        typer.echo(v.cik_map(sid).select("valid_from", "valid_to", "cik", "status", "massive_name", "edgar_name"))
-        typer.echo(v.basis(sid).select("type", "basis_ratio", "basis", "massive_shares", "sec_shares"))
-        month = mc.with_columns(pl.col("date").dt.strftime("%Y-%m").alias("m")).group_by("m").agg(pl.all().last())
-        typer.echo(month.sort("date").tail(rows).select("date", "ticker", "close", "shares", "market_cap",
-                                                         "issuer_market_cap", "is_primary", "shares_end",
-                                                         "float_fraction", "float_date"))
+    width = terminal_width()
+    month = (mc.with_columns(pl.col("date").dt.strftime("%Y-%m").alias("m")).group_by("m").agg(pl.all().last())
+             .sort("date").select("date", "ticker", "close", "shares", "market_cap", "issuer_market_cap",
+                                  "is_primary", "shares_end", "float_fraction", "float_date"))
+    typer.echo("\n\n".join([
+        f"{ticker} = {sid}",
+        "CIKs:\n" + frame_text(v.cik_map(sid).select("valid_from", "valid_to", "cik", "status", "massive_name",
+                                                     "edgar_name"), rows=None, width=width),
+        "share basis:\n" + frame_text(v.basis(sid).select("type", "basis_ratio", "basis", "massive_shares",
+                                                          "sec_shares"), rows=None, width=width),
+        "month ends:\n" + frame_text(month, rows=rows, width=width, money={"market_cap", "issuer_market_cap"}),
+    ]))
 
 
 @app.command()
@@ -175,16 +180,15 @@ def universe(
     rows: Annotated[int, typer.Option()] = 20,
 ) -> None:
     """A size universe on a day (ranked at the previous month end)."""
-    import polars as pl
 
     try:
         u = _vinculum().universe(on, top=top, size=size.split(",") if size else None, by=by)
     except (FileNotFoundError, ValueError) as exc:
         _fail(str(exc))
     typer.echo(f"{u.height:,} companies (ranked on {u['rank_date'][0] if u.height else '-'})")
-    with pl.Config(tbl_rows=rows, tbl_width_chars=160):
-        typer.echo(u.head(rows).select("rank", "size", "ticker", "rank_market_cap", "market_cap", "float_fraction",
-                                       "close"))
+    shown = u.select("rank", "size", "ticker", "rank_market_cap", "market_cap", "float_fraction", "close")
+    typer.echo(frame_text(shown, rows=rows, width=terminal_width(), last=False,
+                          money={"rank_market_cap", "market_cap"}))
 
 
 @service_app.command("install")

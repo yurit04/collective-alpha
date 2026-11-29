@@ -187,3 +187,18 @@ def test_download_and_convert_ticks_outside_the_store(settings, tmp_path):
     assert not ing.layout.ticks_file("trades", D1).exists()
     with pytest.raises(ValueError):
         ing.download_ticks("bars_day", D1, work)
+
+
+def test_query_bars_prints_a_plain_table_and_writes_csv(settings, tmp_path):
+    from massive_subspace_stream import cli
+    from typer.testing import CliRunner
+
+    ing, _ = make_ingestor(settings)
+    ing.flat("bars_day", "2024-01-01", "2025-12-31")
+    run = CliRunner()
+    args = ["--data-root", str(settings.data_root), "query", "bars", "AAPL,MSFT", "--start", "2024-01-01"]
+    out = run.invoke(cli.app, [*args, "--rows", "2"]).output
+    lines = out.splitlines()
+    assert lines[0].split()[:3] == ["ticker", "date", "timestamp"] and "shape:" not in out
+    assert lines[-1] == "5 rows; showing the last 2" and len(lines) == 5
+    assert run.invoke(cli.app, [*args, "--csv", str(tmp_path / "b.csv")]).output == f"wrote 5 rows to {tmp_path / 'b.csv'}\n"

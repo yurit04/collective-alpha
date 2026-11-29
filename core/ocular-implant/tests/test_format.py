@@ -122,3 +122,15 @@ def test_a_launchd_job_in_words(tmp_path):
     assert dict(job_rows("x", {**idle, "loaded": False}, "-"))["loaded"].startswith("no (launchd does not know")
     assert job_rows("x", {"installed": False}, "`x install`") == [("job", "x"), ("installed", "no (`x install`)")]
     assert job_schedule(tmp_path / "missing.plist") == {}
+
+
+def test_frame_text_keeps_seconds_when_a_time_has_them_and_four_decimals_for_fractions():
+    t = [datetime(2026, 11, 27, 14, 30, 0, tzinfo=UTC), datetime(2026, 11, 27, 14, 30, 1, 250000, tzinfo=UTC)]
+    assert frame_text(pl.DataFrame({"t": t})).splitlines()[1:] == ["2026-11-27 09:30:00.000000",
+                                                                   "2026-11-27 09:30:01.250000"]
+    whole = pl.DataFrame({"t": [datetime(2026, 11, 27, 14, 30, 5)]})              # naive: as stored
+    assert frame_text(whole).splitlines()[1] == "2026-11-27 14:30:05"
+    assert frame_text(pl.DataFrame({"f": [0.997011, 1.0]})).splitlines()[1:] == ["0.9970", "1.0000"]
+    assert frame_text(pl.DataFrame({"shares": [100.0, -1500.0, None]})).splitlines()[1:] == ["   100", "-1,500", "     -"]
+    assert frame_text(pl.DataFrame({"con_id": [265598], "n": [265598]})).splitlines()[1].split() == ["265598", "265,598"]
+    assert frame_text(pl.DataFrame({"x": [-0.00001, -2.5]}), decimals={"x": 1}).splitlines()[1:] == [" 0.0", "-2.5"]

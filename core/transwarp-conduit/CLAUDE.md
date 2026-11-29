@@ -1,4 +1,4 @@
-# transwarp-conduit (core, depends on unimatrix-zero, massive-subspace-stream)
+# transwarp-conduit (core, depends on unimatrix-zero, massive-subspace-stream, ocular-implant)
 
 Execution through Interactive Brokers (ib_async against IB Gateway/TWS). Phase 1: account,
 contract mapping, order sheets with limits, paper MOC orders, journal, reconciliation.

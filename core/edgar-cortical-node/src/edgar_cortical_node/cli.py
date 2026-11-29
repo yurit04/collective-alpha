@@ -8,7 +8,16 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from ocular_implant import count, et_time, job_rows, json_text, size, table, terminal_width
+from ocular_implant import (
+    count,
+    et_time,
+    frame_text,
+    job_rows,
+    json_text,
+    size,
+    table,
+    terminal_width,
+)
 
 from ._config import PLACEHOLDER_AGENT, ConfigError, Settings, load_settings
 from ._layout import Layout
@@ -174,9 +183,9 @@ def show(
         _fail(str(exc))
     name = store.companies().filter(pl.col("cik") == f"{int(cik):010d}")["name"]
     typer.echo(name[0] if len(name) else f"CIK {cik}")
-    with pl.Config(tbl_rows=rows * 4, tbl_width_chars=200):
-        typer.echo(s.sort("item", "end").group_by("item", maintain_order=True).tail(rows)
-                   .select("item", "period", "end", "value", "ttm", "filed", "source", "tag"))
+    latest = (s.sort("item", "end").group_by("item", maintain_order=True).tail(rows)
+              .select("item", "period", "end", "value", "ttm", "filed", "source", "tag"))
+    typer.echo(frame_text(latest, rows=None, width=terminal_width()))
     try:
         prof = store.profiles(cik)
         if prof.height:

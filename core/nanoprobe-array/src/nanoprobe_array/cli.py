@@ -7,7 +7,7 @@ import sys
 from typing import Annotated
 
 import typer
-from ocular_implant import count, et_time, json_text, table, terminal_width
+from ocular_implant import count, et_time, frame_text, json_text, table, terminal_width
 
 app = typer.Typer(help="nanoprobe-array: intraday bars, features and daily intraday summaries.",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -66,6 +66,6 @@ def show(ticker: str, day: Annotated[str, typer.Argument(help="Trading date YYYY
 
     b = Nanoprobe().bars(ticker, day, freq=freq, fill="grid", prev_close=True,
                          features=["ret_open", "vwap_dev", "rvol", "or_break"])
-    with pl.Config(tbl_rows=100, tbl_cols=20, tbl_width_chars=200):
-        typer.echo(b.select(pl.col("bar_end").dt.convert_time_zone("America/New_York").dt.strftime("%H:%M").alias("end"),
-                            "open", "high", "low", "close", "volume", "stale", "ret_open", "vwap_dev", "rvol", "or_break"))
+    shown = b.select(pl.col("bar_end").dt.convert_time_zone("America/New_York").dt.strftime("%H:%M").alias("end"),
+                     "open", "high", "low", "close", "volume", "stale", "ret_open", "vwap_dev", "rvol", "or_break")
+    typer.echo(frame_text(shown, rows=None, width=terminal_width()))

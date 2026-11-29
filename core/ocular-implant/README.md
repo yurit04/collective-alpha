@@ -46,9 +46,11 @@ date        ticker  shares   close      volume  primary
 | `setup_logging(name, verbose=False, log_file=None)` | the package logger to stderr (`08:41:55 message`, `08:41:55 WARNING message`) and, in full, to `log_file` |
 | `job_state(printed)`, `job_schedule(plist_path)`, `job_rows(label, info, missing)` | a launchd job for `service status`: state, pid and last exit code from `launchctl print`; schedule, restart and log from its plist; the labelled rows (`installed`, `loaded`, `state`, `schedule`, `log`) |
 
-`frame_text` rules: whole numbers with separators; floats of a million or more as `compact`
-(`$` for the `money` columns), smaller ones with 2 decimals, or 4 when the column stays under 1
-(`decimals={"col": n}` sets one); booleans yes/no; datetimes with a zone in ET; nulls `-`;
+`frame_text` rules: whole numbers with separators (but `id` and `*_id` columns plain: con_id
+265598); floats of a million or more as `compact` (`$` for the `money` columns); a float column
+holding only whole values (shares) as whole numbers; other floats with 2 decimals, or 4 when the
+column stays within 1 (`decimals={"col": n}` sets one); booleans yes/no; datetimes with a zone in
+ET, to the minute, or to the second or microsecond when a value has them (trades); nulls `-`;
 numbers right-aligned. Past `rows` rows it shows the last (or first) ones and says so; with a
 `width`, columns that do not fit are left out and named.
 

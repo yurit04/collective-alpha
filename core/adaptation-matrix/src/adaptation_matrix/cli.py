@@ -10,7 +10,7 @@ from typing import Annotated
 
 import polars as pl
 import typer
-from ocular_implant import count, json_text, table, terminal_width
+from ocular_implant import count, frame_text, json_text, table, terminal_width
 
 from ._config import ConfigError, Settings, load_settings
 from ._layout import BusyError, Layout
@@ -84,16 +84,14 @@ def plan(
                     + (f"; {pending} scheduled day(s) will not be measured" if pending else ""),
                     fg=typer.colors.YELLOW)
         if days:
-            with pl.Config(tbl_rows=-1):
-                typer.echo(sched)
+            typer.echo(frame_text(sched, rows=None))
         return
     est = m.estimate(sched, mb_per_s)
-    with pl.Config(tbl_rows=100):
-        typer.echo(est.group_by("set").agg(pl.col("days").sum(), pl.col("gb").sum().round(0), pl.col("hours").sum().round(1)).sort("set"))
+    by_set = est.group_by("set").agg(pl.col("days").sum(), pl.col("gb").sum(), pl.col("hours").sum()).sort("set")
+    typer.echo(frame_text(by_set, rows=None, decimals={"gb": 0, "hours": 1}))
     typer.echo(f"total: {est['gb'].sum():,.0f} GB to download, about {est['hours'].sum():,.0f} h at {mb_per_s:.0f} MB/s")
     if days:
-        with pl.Config(tbl_rows=-1):
-            typer.echo(sched)
+        typer.echo(frame_text(sched, rows=None))
 
 
 @app.command()
@@ -189,5 +187,6 @@ def show(ticker: str, start: Annotated[str | None, typer.Option()] = None,
     cols = ["date", "ticker", "qhs_bps", "eff_bps", "rs_5m_bps", "pi_5m_bps", "eff_lit_bps", "eff_trf_bps",
             "close_vs_mid_bps", "qhs_preclose_bps", "dollar_volume", "outside_share"]
     df = _matrix().daily(ticker, start, end)
-    with pl.Config(tbl_rows=-1, tbl_cols=-1, tbl_width_chars=200):
-        typer.echo(df.select([c for c in cols if c in df.columns]).sort("date"))
+    shown = df.select([c for c in cols if c in df.columns]).sort("date")
+    typer.echo(frame_text(shown, rows=None, width=terminal_width(), money={"dollar_volume"},
+                          decimals={c: 2 for c in cols if c.endswith("_bps")}))

@@ -5,6 +5,7 @@ description = "Execution through Interactive Brokers: account and positions, sec
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "ocular-implant",
     "massive-subspace-stream",
     "unimatrix-zero",
     "ib_async>=2.0",
@@ -16,6 +17,7 @@ dependencies = [
 conduit = "transwarp_conduit.cli:app"
 
 [tool.uv.sources]
+ocular-implant = { workspace = true }
 massive-subspace-stream = { workspace = true }
 unimatrix-zero = { workspace = true }
 
