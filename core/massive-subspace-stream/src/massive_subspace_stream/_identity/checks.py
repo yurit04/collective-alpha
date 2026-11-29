@@ -19,6 +19,8 @@ REGRESSION_CASES: list[tuple[str, str, str, str, str, bool]] = [
     ("GOOG before 2014-04-03 continues as GOOGL", "GOOG", "2010-06-30", "GOOGL", "2020-06-30", True),
     ("GOOG after 2014-04-03 is class C, not GOOGL", "GOOG", "2020-06-30", "GOOGL", "2020-06-30", False),
     ("UTX continues as RTX", "UTX", "2010-06-30", "RTX", "2022-06-30", True),
+    ("QQQQ continues as QQQ (2011 ticker change)", "QQQQ", "2010-06-30", "QQQ", "2012-06-30", True),
+    ("USO stays one fund across its 2020 reverse split", "USO", "2019-06-28", "USO", "2021-06-30", True),
 ]
 # (description, ticker, expected last trade date)
 LAST_TRADE_CASES = [("ATVI delisted after 2023-10-12", "ATVI", "2023-10-12"),
