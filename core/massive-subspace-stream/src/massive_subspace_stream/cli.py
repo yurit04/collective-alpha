@@ -414,6 +414,7 @@ def _service_names(only: str | None) -> list[str]:
 
 
 @service_app.command("install")
+@short_errors(RuntimeError)
 def service_install(only: Annotated[str | None, typer.Option(help="sync or stream (default both).")] = None) -> None:
     """Install launchd agents: daily sync (Tue-Sat morning) and the always-on stream."""
     s = _settings()

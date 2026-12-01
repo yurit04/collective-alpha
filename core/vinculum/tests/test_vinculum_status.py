@@ -42,7 +42,7 @@ def test_service_status_in_words_and_json(tmp_path, monkeypatch):
     from vinculum import _services
 
     monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
-    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 113, "", ""))
+    monkeypatch.setattr(_services, "launchctl", lambda *a: subprocess.CompletedProcess(a, 113, "", ""))
     r = CliRunner().invoke(cli.app, ["service", "status"])
     assert r.exit_code == 0, r.output
     assert r.output.splitlines()[1] == "installed  no (the nightly job runs `vinculum build`: `collective service status`)"

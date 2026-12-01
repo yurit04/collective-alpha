@@ -1,15 +1,27 @@
-"""macOS launchd jobs as the `service status` commands describe them. Pure: each package runs
-`launchctl print` itself and passes its text here."""
+"""macOS launchd jobs: `launchctl` itself, and what the `service status` commands say about a job."""
 
 from __future__ import annotations
 
 import os
 import plistlib
+import subprocess
 from pathlib import Path
 from typing import Any
 
+from ._cli import fail
+
 WEEKDAYS = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")   # launchd: 0 and 7 are Sunday
 NEVER_EXITED = "(never exited)"                                      # launchd's words
+
+
+def launchctl(*args: str) -> subprocess.CompletedProcess:
+    """`launchctl` with its output captured. Where there is no launchd (Linux) it ends the command
+    with a short error: `install` calls it before it writes a plist."""
+    try:
+        return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        fail("no launchd here: `service` commands are for macOS. On Linux `tools/bootstrap.sh --only services` "
+             "installs the systemd units; `systemctl --user list-units 'collective-*'` shows them")
 
 
 def job_state(printed: str) -> dict[str, str]:

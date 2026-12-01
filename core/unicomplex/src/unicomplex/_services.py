@@ -26,7 +26,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from ocular_implant import job_rows, job_schedule, job_state, table
+from ocular_implant import job_rows, job_schedule, job_state, launchctl, table
 
 from ._config import ENV_ROOT, Settings
 from ._runner import executable
@@ -99,10 +99,6 @@ def build_plist(settings: Settings, roots: dict[str, str] | None = None) -> dict
     }
 
 
-def _launchctl(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
-
-
 def remove_old(agents_dir: Path | None = None) -> list[str]:
     """Remove the per-package schedules through each package's CLI; returns what was removed."""
     removed = []
@@ -132,19 +128,18 @@ def install(settings: Settings, replace: bool = False) -> tuple[Path, list[str]]
     root = Path(plist["WorkingDirectory"])
     (root / "_logs").mkdir(parents=True, exist_ok=True)
     path = plist_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     domain = f"gui/{os.getuid()}"
-    if path.exists():
-        _launchctl("bootout", f"{domain}/{LABEL}")
+    launchctl("bootout", f"{domain}/{LABEL}")
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(plistlib.dumps(plist))
-    result = _launchctl("bootstrap", domain, str(path))
+    result = launchctl("bootstrap", domain, str(path))
     if result.returncode != 0:
         raise RuntimeError(f"launchctl bootstrap failed: {result.stderr.strip() or result.stdout.strip()}")
     return path, removed
 
 
 def remove() -> bool:
-    _launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
+    launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
     if plist_path().exists():
         plist_path().unlink()
         return True
@@ -156,7 +151,7 @@ def status(settings: Settings | None = None) -> dict[str, Any]:
     last exit code, the schedule (weekdays, times), the log, and the old per-package schedules
     still installed. With `settings`, `matches_settings` says whether the installed schedule is
     still the configured one (False: `collective service install` applies the change)."""
-    result = _launchctl("print", f"gui/{os.getuid()}/{LABEL}")
+    result = launchctl("print", f"gui/{os.getuid()}/{LABEL}")
     path = plist_path()
     info: dict[str, Any] = {"installed": path.exists(), "loaded": result.returncode == 0, "plist": str(path),
                             **job_state(result.stdout)}

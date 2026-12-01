@@ -351,7 +351,7 @@ def test_data_roots_come_from_each_package(monkeypatch, tmp_path):
 def test_install_refuses_next_to_the_old_schedules(tmp_path, monkeypatch):
     monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
     calls = []
-    monkeypatch.setattr(_services, "_launchctl", lambda *a: calls.append(a))
+    monkeypatch.setattr(_services, "launchctl", lambda *a: calls.append(a))
     (tmp_path / "com.collective-alpha.cortical.sync.plist").write_text("")
     (tmp_path / "com.collective-alpha.subspace.stream.plist").write_text("")
     assert _services.old_installed() == ["edgar sync"]          # the stream is not one of them
@@ -375,7 +375,7 @@ def test_replace_removes_old_schedules_through_their_own_cli(tmp_path, monkeypat
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(_services.subprocess, "run", fake_run)
-    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(_services, "launchctl", lambda *a: subprocess.CompletedProcess(a, 0, "", ""))
     path, removed = _services.install(Settings(data_root=tmp_path / "uc"), replace=True)
     assert removed == ["massive sync", "vinculum build"]
     assert ran == [["/venv/bin/subspace", "service", "remove", "--only", "sync"],
@@ -400,7 +400,7 @@ def test_service_install_cli_reports_the_job_as_status_does(tmp_path, monkeypatc
 
     monkeypatch.setattr(_services.subprocess, "run", fake_run)
     printed = "\tstate = not running\n\tlast exit code = (never exited)\n"
-    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
+    monkeypatch.setattr(_services, "launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
     monkeypatch.setenv("UNICOMPLEX_DATA_ROOT", str(tmp_path / "uc"))
     r = CliRunner().invoke(cli.app, ["service", "install", "--replace"])
     assert r.exit_code == 0, r.output
@@ -739,7 +739,7 @@ def test_service_status_reads_the_installed_plist_and_reports_in_words(tmp_path,
 
     monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
     printed = "\tstate = not running\n\truns = 3\n\tlast exit code = 0\n\t\tstate = active\n"
-    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
+    monkeypatch.setattr(_services, "launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
     info = _services.status(Settings(data_root=tmp_path / "uc"))
     assert info["installed"] is False and "matches_settings" not in info
     text = _services.render_status(info)

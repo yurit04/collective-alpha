@@ -15,6 +15,7 @@ from ocular_implant import (
     json_text,
     one_writer,
     setup_logging,
+    short_errors,
     size,
     table,
     terminal_width,
@@ -221,6 +222,7 @@ def _cik(store, text: str) -> str:
 
 
 @service_app.command("install")
+@short_errors(RuntimeError)
 def service_install() -> None:
     """Install the daily sync (Tue-Sat at sync_hour:sync_minute, default 07:00)."""
     from . import _services

@@ -49,6 +49,25 @@ def test_a_command_never_ends_in_a_traceback(package, command, tmp_path, monkeyp
     assert r.exception is None or isinstance(r.exception, SystemExit), repr(r.exception)
 
 
+@pytest.mark.parametrize("command", ["install", "remove", "status"])
+@pytest.mark.parametrize("package", [p for p, cs in COMMANDS.items() if "service status" in cs])
+def test_service_without_launchd_is_a_short_error(package, command, tmp_path, monkeypatch):
+    """Linux: says where the jobs are instead, and leaves no plist behind."""
+    def missing(*a, **k):
+        raise FileNotFoundError(2, "No such file or directory")
+
+    for r in roots():
+        monkeypatch.setenv(r.env, str(tmp_path / r.name))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(importlib.import_module("ocular_implant._jobs").subprocess, "run", missing)
+    monkeypatch.setattr(importlib.import_module(f"{package}._services"), "AGENTS_DIR", tmp_path / "agents")
+    r = CliRunner().invoke(importlib.import_module(f"{package}.cli").app, ["service", command])
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit), repr(r.exception)
+    assert "no launchd here" in r.output and "bootstrap.sh --only services" in r.output
+    assert not (tmp_path / "agents").exists()
+
+
 def test_a_bad_setting_is_a_short_error(tmp_path, monkeypatch):
     cfg = tmp_path / "collective.toml"
     monkeypatch.setenv("COLLECTIVE_CONFIG", str(cfg))

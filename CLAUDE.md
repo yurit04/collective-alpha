@@ -144,7 +144,7 @@ why in `docs/decisions/0019-ocular-implant.md`). Never format by hand what it al
   keeps its columns), not with a `try` around it. Bugs still raise.
 - **Logging**: `setup_logging(package, verbose, log_file=...)` in the app callback; log lines
   for progress (stderr), `typer.echo` for the result (stdout).
-- **`service status`** goes through `job_state`, `job_schedule` and `job_rows`.
+- **`service status`** goes through `launchctl`, `job_state`, `job_schedule` and `job_rows`.
 - **Tests**: `CliRunner` on a tmp root; assert on lines and on the parsed `--json`.
   `tests/test_shared_helpers.py` checks that every CLI logs through `setup_logging`, every date
   parameter has `day_option` and none keeps its own `_fail`.

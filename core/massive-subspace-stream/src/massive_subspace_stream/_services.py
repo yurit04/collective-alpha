@@ -9,11 +9,10 @@ from __future__ import annotations
 import os
 import plistlib
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
-from ocular_implant import job_schedule, job_state
+from ocular_implant import job_schedule, job_state, launchctl
 
 from ._config import Settings
 from ._layout import Layout
@@ -65,19 +64,14 @@ def build_plist(name: str, settings: Settings) -> dict:
     return plist
 
 
-def _launchctl(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
-
-
 def install(name: str, settings: Settings) -> Path:
     Layout(settings.data_root).ensure()
     path = plist_path(name)
-    path.parent.mkdir(parents=True, exist_ok=True)
     domain = f"gui/{os.getuid()}"
-    if path.exists():
-        _launchctl("bootout", f"{domain}/{LABELS[name]}")
+    launchctl("bootout", f"{domain}/{LABELS[name]}")
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(plistlib.dumps(build_plist(name, settings)))
-    result = _launchctl("bootstrap", domain, str(path))
+    result = launchctl("bootstrap", domain, str(path))
     if result.returncode != 0:
         raise RuntimeError(f"launchctl bootstrap failed: {result.stderr.strip() or result.stdout.strip()}")
     return path
@@ -85,7 +79,7 @@ def install(name: str, settings: Settings) -> Path:
 
 def remove(name: str) -> bool:
     path = plist_path(name)
-    _launchctl("bootout", f"gui/{os.getuid()}/{LABELS[name]}")
+    launchctl("bootout", f"gui/{os.getuid()}/{LABELS[name]}")
     if path.exists():
         path.unlink()
         return True
@@ -94,7 +88,7 @@ def remove(name: str) -> bool:
 
 def status(name: str) -> dict:
     """installed, loaded, plist; state, pid, last_exit_code (launchd); the schedule and log (the plist)."""
-    result = _launchctl("print", f"gui/{os.getuid()}/{LABELS[name]}")
+    result = launchctl("print", f"gui/{os.getuid()}/{LABELS[name]}")
     path = plist_path(name)
     info = {"installed": path.exists(), "loaded": result.returncode == 0, "plist": str(path),
             **job_state(result.stdout)}

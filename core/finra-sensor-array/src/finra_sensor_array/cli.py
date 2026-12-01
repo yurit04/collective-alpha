@@ -15,6 +15,7 @@ from ocular_implant import (
     json_text,
     one_writer,
     setup_logging,
+    short_errors,
     size,
     table,
     terminal_width,
@@ -144,6 +145,7 @@ def show(
 
 
 @service_app.command("install")
+@short_errors(RuntimeError)
 def service_install() -> None:
     """Install the daily sync (Tue-Sat 07:15 local)."""
     from . import _services

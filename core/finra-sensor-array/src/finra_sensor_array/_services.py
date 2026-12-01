@@ -5,11 +5,10 @@ from __future__ import annotations
 import os
 import plistlib
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
-from ocular_implant import job_schedule, job_state
+from ocular_implant import job_schedule, job_state, launchctl
 
 from ._config import Settings
 from ._layout import Layout
@@ -50,26 +49,21 @@ def build_plist(settings: Settings) -> dict:
     }
 
 
-def _launchctl(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
-
-
 def install(settings: Settings) -> Path:
     Layout(settings.data_root).ensure()
     path = plist_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     domain = f"gui/{os.getuid()}"
-    if path.exists():
-        _launchctl("bootout", f"{domain}/{LABEL}")
+    launchctl("bootout", f"{domain}/{LABEL}")
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(plistlib.dumps(build_plist(settings)))
-    result = _launchctl("bootstrap", domain, str(path))
+    result = launchctl("bootstrap", domain, str(path))
     if result.returncode != 0:
         raise RuntimeError(f"launchctl bootstrap failed: {result.stderr.strip() or result.stdout.strip()}")
     return path
 
 
 def remove() -> bool:
-    _launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
+    launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
     if plist_path().exists():
         plist_path().unlink()
         return True
@@ -78,7 +72,7 @@ def remove() -> bool:
 
 def status() -> dict:
     """installed, loaded, plist; state, pid, last_exit_code (launchd); weekdays, times, log (the plist)."""
-    result = _launchctl("print", f"gui/{os.getuid()}/{LABEL}")
+    result = launchctl("print", f"gui/{os.getuid()}/{LABEL}")
     path = plist_path()
     info = {"installed": path.exists(), "loaded": result.returncode == 0, "plist": str(path),
             **job_state(result.stdout)}

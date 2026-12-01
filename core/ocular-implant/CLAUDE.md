@@ -22,7 +22,8 @@ User docs: README.md in this folder. Design: docs/decisions/0019-ocular-implant.
 | `years_option(value)` | typer callback for comma-separated years |
 | `day_option(value)` | typer callback for every date option or argument (a value or a list; None passes): a value whose first 10 characters are not YYYY-MM-DD is a usage error (exit 2) naming the option |
 | `WriterLock(root, name="writer.lock")`, `exclusive`, `one_writer`, `BusyError` | one writing job per data store: a flock on `<root>/_run/writer.lock`, `with self.writer("sync"):` (reentrant within the object; BusyError names the job that holds it). `@exclusive` on a method holds `self.writer`; `@one_writer` on a CLI command exits 2 with the message (what `collective run` retries) |
-| `job_state(printed)`, `job_schedule(plist_path)`, `job_rows(label, info, missing)` | launchd jobs for `service status`: `launchctl print` text -> state, pid, last_exit_code (the job's own lines); a plist -> weekdays, times, at_login, restart ("after a failure"/"always"), log ({} when unreadable); `info` (installed, loaded, plist, plus those) -> rows job, installed (`missing` says what to do when not), loaded, state, schedule, log. Pure: the caller runs launchctl |
+| `launchctl(*args)` | runs launchctl, output captured; where there is none (Linux) a short error, exit 1 |
+| `job_state(printed)`, `job_schedule(plist_path)`, `job_rows(label, info, missing)` | launchd jobs for `service status`: `launchctl print` text -> state, pid, last_exit_code (the job's own lines); a plist -> weekdays, times, at_login, restart ("after a failure"/"always"), log ({} when unreadable); `info` (installed, loaded, plist, plus those) -> rows job, installed (`missing` says what to do when not), loaded, state, schedule, log. |
 
 ## Internals (private)
 
@@ -32,7 +33,7 @@ _numbers.py   count, compact, size, yes_no
 _time.py      ET, et_time
 _frames.py    frame_text
 _logging.py   setup_logging, add_log_file
-_jobs.py      job_state, job_schedule, job_rows
+_jobs.py      launchctl, job_state, job_schedule, job_rows
 _cli.py       fail, short_errors, day_option, years_option (typer)
 _lock.py      WriterLock, exclusive, one_writer, BusyError
 ```

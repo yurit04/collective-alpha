@@ -37,7 +37,7 @@ def test_service_status_shows_both_jobs(tmp_path, monkeypatch):
 
     printed = "\tstate = running\n\tpid = 1924\n\tlast exit code = (never exited)\n"
     monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
-    monkeypatch.setattr(_services, "_launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
+    monkeypatch.setattr(_services, "launchctl", lambda *a: subprocess.CompletedProcess(a, 0, printed, ""))
     _services.plist_path("stream").write_bytes(plistlib.dumps(
         {"RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "StandardOutPath": "/l/stream.log"}))
     out = CliRunner().invoke(cli.app, ["service", "status"]).output
