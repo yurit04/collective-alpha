@@ -76,9 +76,13 @@ def backfill(
     download: Annotated[bool, typer.Option(help="Download the bulk file (else re-parse the stored one).")] = True,
 ) -> None:
     """Load every company's facts from the SEC's nightly bulk file."""
-    from ._ingest import Ingestor
+    from ._ingest import BULK_ERRORS, Ingestor
 
-    _report(Ingestor(_settings()).bulk(force=force, download=download))
+    try:
+        result = Ingestor(_settings()).bulk(force=force, download=download)
+    except BULK_ERRORS as exc:
+        fail(f"{exc}. The stored facts are unchanged; run `cortical backfill` again later")
+    _report(result)
 
 
 @app.command()
@@ -87,9 +91,13 @@ def profiles(
     download: Annotated[bool, typer.Option(help="Download submissions.zip (else re-parse the stored one).")] = True,
 ) -> None:
     """Load company profiles and name histories from the SEC's bulk submissions file (1.6 GB)."""
-    from ._ingest import Ingestor
+    from ._ingest import BULK_ERRORS, Ingestor
 
-    _report(Ingestor(_settings()).profiles(force=force, download=download))
+    try:
+        result = Ingestor(_settings()).profiles(force=force, download=download)
+    except BULK_ERRORS as exc:
+        fail(f"{exc}. The stored profiles are unchanged; run `cortical profiles` again later")
+    _report(result)
 
 
 @app.command()

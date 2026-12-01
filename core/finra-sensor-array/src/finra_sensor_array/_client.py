@@ -69,7 +69,8 @@ class FinraClient:
 
     def short_interest(self, settlement_date: str) -> list[dict[str, Any]]:
         """Every row for one settlement date (paged by PAGE). The Record-Total header says when
-        to stop; without it, paging goes on until a page comes back short."""
+        to stop (an empty page before that is an error, never a short answer); without it,
+        paging goes on until a page comes back short."""
         rows: list[dict[str, Any]] = []
         while True:
             resp = self._request("POST", API_URL, json=_si_query(settlement_date, limit=PAGE, offset=len(rows)))
@@ -77,6 +78,8 @@ class FinraClient:
             page = resp.json() if resp.content else []
             rows += page
             total = resp.headers.get("record-total")
+            if total is not None and not page and len(rows) < int(total):
+                raise FinraError(f"{API_URL}: {settlement_date}: {len(rows):,} of {int(total):,} rows, then an empty page")
             if not page or (len(rows) >= int(total) if total is not None else len(page) < PAGE):
                 return rows
 

@@ -76,8 +76,8 @@ CLI: `sensor status`, `sensor show BRK.B`, `sensor sync`, `sensor backfill short
   the settlement date looks about 1.5 weeks ahead.
 - **Short volume.** FINRA posts each day's file by 6 pm ET that day, so it is usable from the
   next trading day.
-- **Revisions.** Each run fetches short interest published in the last 30 days again, and the
-  last 3 days of daily files, to pick up FINRA's corrections.
+- **Revisions.** Each run fetches short interest published in the last 21 business days again, and the
+  last 3 business days of daily files, to pick up FINRA's corrections.
 
 ## What the numbers mean
 

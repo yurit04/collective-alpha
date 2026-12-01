@@ -6,7 +6,8 @@ sync()   for each day since the last sync, read the SEC daily index, re-fetch co
          for companies that filed financial reports, and replace their rows. A weekday whose
          index is not there (not posted yet, or the SEC refused the request) is asked for
          again on the next syncs. Runs a full bulk() instead when the last one is older than
-         `bulk_refresh_days`.
+         `bulk_refresh_days` and the SEC has a newer file; if that fails, the incremental sync
+         still runs and the failure is reported.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_compl
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from typing import Any
 
 import polars as pl
@@ -58,9 +60,17 @@ PROFILE_CHUNK = 5000  # submissions documents per conversion task
 # A weekday without a daily index is asked for again for this many days. The SEC answers 403/404
 # for a holiday, for an index it has not posted yet and when it throttles; only the first is final.
 INDEX_RECHECK_DAYS = 7
+MIN_BULK_SHARE = 0.9    # a bulk file with a smaller share of the stored companies is not loaded
 # Parse workers are spawned, never forked: by the time the pool starts the parent has used
 # polars' thread pool, and a forked child deadlocks in it (fork is Linux's default start method).
 _SPAWN = multiprocessing.get_context("spawn")
+
+
+class BulkFileError(RuntimeError):
+    """A bulk file that cannot be the whole SEC: nothing was loaded."""
+
+
+BULK_ERRORS = (SecError, BulkFileError, OSError, zipfile.BadZipFile)   # a sync goes on without the bulk refresh
 
 
 @dataclass
@@ -128,6 +138,7 @@ class Ingestor:
         shutil.rmtree(staging, ignore_errors=True)
         with zipfile.ZipFile(zip_path) as zf:
             members = sorted(n for n in zf.namelist() if n.endswith(".json"))
+        self._check_size(len(members), self.layout.companies_file, "company facts", force)
         chunks = [members[i:i + CHUNK_MEMBERS] for i in range(0, len(members), CHUNK_MEMBERS)]
         log.info("bulk: converting %d companies in %d chunks with %d processes", len(members), len(chunks),
                  self.settings.parse_workers)
@@ -176,6 +187,16 @@ class Ingestor:
         result.bytes = total_bytes
         result.note = f"{comp.height:,} companies; {self.series().line()}"
         return result
+
+    @staticmethod
+    def _check_size(found: int, stored: Path, what: str, force: bool) -> None:
+        """A bulk file with far fewer companies than are stored is a bad file, not a shrunken
+        SEC: loading it would drop the rest."""
+        if force or not stored.exists():
+            return
+        have = pl.scan_parquet(stored).select(pl.len()).collect().item()
+        if found < have * MIN_BULK_SHARE:
+            raise BulkFileError(f"{what}: the bulk file holds {found:,} companies, {have:,} are stored; not loaded")
 
     # ------------------------------------------------------------------ materialized series
     def series(self) -> JobResult:
@@ -239,6 +260,7 @@ class Ingestor:
                 if n % 20 == 0 or n == len(chunks):
                     log.info("profiles: %d/%d chunks, %s companies", n, len(chunks), f"{len(profiles):,}")
         prof, nm = profiles_frame(profiles, names)
+        self._check_size(prof.height, self.layout.profiles_file, "submissions", force)
         result.bytes = write_atomic(prof, self.layout.profiles_file) + write_atomic(nm, self.layout.names_file)
         state = self.layout.read_state()
         state.update({"profiles_last_modified": remote,
@@ -341,31 +363,41 @@ class Ingestor:
         return rows, failed
 
     def _sync_profiles(self, ciks: list[str]) -> str:
-        """Profiles follow the facts: monthly bulk reload, otherwise re-fetch today's filers."""
+        """Profiles follow the facts: monthly bulk reload, otherwise (also when that fails or
+        there is no newer file) re-fetch today's filers."""
         state = self.layout.read_state()
         if not state.get("profiles_loaded_at"):
             return ""
         loaded = datetime.fromisoformat(state["profiles_loaded_at"])
-        try:
-            if datetime.now(UTC) - loaded > timedelta(days=self.settings.bulk_refresh_days):
-                return self.profiles().line()
-            failed = self.refresh_profiles(ciks)
-        except SecError as exc:
-            log.warning("profiles: %s", exc)
-            return "profiles refresh failed (retried next sync)"
-        return f"{len(ciks) - len(failed)} profile(s) refreshed" if ciks else ""
+        note = ""
+        if datetime.now(UTC) - loaded > timedelta(days=self.settings.bulk_refresh_days):
+            try:
+                res = self.profiles()
+                if res.done:
+                    return res.line()
+            except BULK_ERRORS as exc:
+                log.warning("profiles: %s", exc)
+                note = "profiles bulk refresh failed (retried next sync); "
+        failed = self.refresh_profiles(ciks)
+        return note + (f"{len(ciks) - len(failed)} profile(s) refreshed" if ciks else "")
 
     def sync(self, through: date | None = None) -> JobResult:
         state = self.layout.read_state()
         if not state.get("bulk_loaded_at"):
             return JobResult("sync", note="skipped: no bulk load yet (run `cortical backfill`)")
         loaded = datetime.fromisoformat(state["bulk_loaded_at"])
+        result = JobResult("sync")
         if datetime.now(UTC) - loaded > timedelta(days=self.settings.bulk_refresh_days):
             log.info("sync: last bulk load is older than %d days; reloading", self.settings.bulk_refresh_days)
-            res = self.bulk()
-            res.job = "sync (bulk refresh)"
-            return res
-        result = JobResult("sync")
+            try:
+                res = self.bulk()
+                if res.done:
+                    res.job = "sync (bulk refresh)"
+                    return res
+            except BULK_ERRORS as exc:
+                log.error("sync: bulk refresh failed (%s); syncing the days since the last sync instead", exc)
+                result.failed["bulk"] = f"{exc} (retried next sync)"
+            state = self.layout.read_state()
         end = through or (datetime.now(UTC).date() - timedelta(days=1))
         first = date.fromisoformat(state["sync_through"]) + timedelta(days=1)
         new_days = [first + timedelta(days=i) for i in range((end - first).days + 1)]
@@ -397,5 +429,5 @@ class Ingestor:
         if rows or not EdgarStore(settings=self.settings).series_status()["current"]:
             result.note += f"; {self.series().line()}"
         if failed:
-            result.failed = {c: "fetch failed (retried next sync)" for c in failed}
+            result.failed.update({c: "fetch failed (retried next sync)" for c in failed})
         return result

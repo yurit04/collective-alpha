@@ -21,7 +21,7 @@ securities is vinculum's job.
     schedule without a code change.
   - `published_date` is the settlement date plus 7 business days, the Rule 4560 schedule. It
     reproduces FINRA's calendar.
-  - Rows published in the last 30 days are fetched again for revisions.
+  - Rows published in the last 21 business days are fetched again for revisions.
 - **Short volume.** Read from the Reg SHO daily files.
   - From 2018-08 the consolidated file is used. Before that, the Nasdaq TRF, NYSE TRF and ADF
     files are summed. The consolidated file equals that sum exactly, checked per symbol.

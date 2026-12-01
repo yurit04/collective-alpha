@@ -81,6 +81,9 @@ Invariants:
   holiday, an index not posted yet and a throttled request. `sync` keeps such weekdays in
   `index_pending` (state.json) and asks again for `INDEX_RECHECK_DAYS` (7); `sync_through` still
   advances. Never treat a missing weekday index as "no filings" at the first answer.
+- A bulk refresh that fails, finds no newer file, or holds under 90% of the stored companies
+  (`BulkFileError`, nothing loaded) never replaces the incremental sync: that night's filers (and
+  their profiles) are still fetched, and the failure is in `JobResult.failed["bulk"]`.
 - One company's document that cannot be fetched or read (`get_json` raises SecError for a 200
   that is not JSON) fails that CIK only: it goes to `retry_ciks` and the sync saves its progress.
 - Never send the user's own e-mail to the SEC unless they put it in their config.

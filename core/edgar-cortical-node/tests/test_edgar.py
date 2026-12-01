@@ -9,7 +9,9 @@ import orjson
 import polars as pl
 import pytest
 from edgar_cortical_node import CONCEPTS, EdgarStore, Ingestor, load_settings
+from edgar_cortical_node._client import SecError
 from edgar_cortical_node._config import ConfigError
+from edgar_cortical_node._ingest import BulkFileError
 from edgar_cortical_node._parse import parse_companyfacts, parse_master_index
 
 
@@ -268,7 +270,7 @@ def test_sync_survives_a_company_document_it_cannot_read(loaded, settings):
 def test_a_download_cut_off_on_the_way_starts_again(tmp_path):
     """A dropped connection during the 1.4 GB bulk file raised an httpx error and failed the job."""
     import httpx
-    from edgar_cortical_node._client import SecClient, SecError
+    from edgar_cortical_node._client import SecClient
 
     class CutOff(httpx.SyncByteStream):
         def __iter__(self):
@@ -301,7 +303,7 @@ def test_a_download_cut_off_on_the_way_starts_again(tmp_path):
 
 def test_a_200_answer_that_is_not_json_is_a_sec_error():
     import httpx
-    from edgar_cortical_node._client import SecClient, SecError
+    from edgar_cortical_node._client import SecClient
 
     client = SecClient("ua a@b.c", requests_per_second=1000, sleep=lambda s: None,
                        transport=httpx.MockTransport(lambda r: httpx.Response(200, text="<html>busy</html>")))
@@ -638,3 +640,100 @@ def test_an_empty_cik_list_filters_profiles_and_names(settings):
     store = EdgarStore(settings=settings)
     assert store.profiles([]).height == 0 and store.profiles().height == 1
     assert store.names([]).height == 0 and store.names().height == 1
+
+
+# ---------------------------------------------------------------- a bulk refresh that does not happen
+def _aged(ing, key="bulk_loaded_at"):
+    state = ing.layout.read_state()
+    state[key] = "2024-01-01T00:00:00+00:00"
+    ing.layout.write_state(state)
+
+
+def _with_q1(fake):
+    fake.docs["0000001111"] = acme(extra_revenue=[fact("2024-01-01", "2024-03-31", 140, "C1", "2024-05-02", fy=2024)])
+    fake.indexes["20240502"] = master_index([(1111, "ACME CORP", "10-Q", "20240502", "a.txt")])
+
+
+@pytest.mark.parametrize("error", [SecError(503, "u"), OSError("disk full"), zipfile.BadZipFile("cut off")])
+def test_sync_goes_on_day_by_day_when_the_bulk_refresh_fails(loaded, settings, error, monkeypatch):
+    """Once the last bulk load was 30 days old, every nightly sync tried it and nothing else: a
+    failing bulk file meant no new filings at all."""
+    ing, fake = loaded["ingestor"], loaded["fake"]
+    _with_q1(fake)
+    _aged(ing)
+
+    def fails(*a, **k):
+        raise error
+
+    monkeypatch.setattr(ing, "bulk", fails)
+    res = ing.sync(through=D(2024, 5, 3))
+    assert not res.ok and "bulk" in res.failed and res.done == 1
+    assert q(EdgarStore(settings=settings).series("revenue", ciks=1111), D(2024, 3, 31))["value"] == 140
+    assert ing.layout.read_state()["sync_through"] == "2024-05-03"
+
+
+def test_sync_goes_on_day_by_day_when_the_bulk_file_is_unchanged(loaded, settings):
+    ing, fake = loaded["ingestor"], loaded["fake"]
+    _with_q1(fake)
+    _aged(ing)
+    res = ing.sync(through=D(2024, 5, 3))
+    assert res.ok and res.done == 1 and res.job == "sync"
+
+
+def test_sync_takes_a_newer_bulk_file(loaded):
+    ing, fake = loaded["ingestor"], loaded["fake"]
+    fake.modified = "Sat, 01 Jun 2024 04:00:00 GMT"
+    _aged(ing)
+    assert ing.sync(through=D(2024, 6, 2)).job == "sync (bulk refresh)"
+
+
+def test_a_bulk_file_with_far_fewer_companies_is_not_loaded(loaded, settings):
+    ing, fake = loaded["ingestor"], loaded["fake"]
+    fake.modified, fake.zip_bytes = "Sat, 01 Jun 2024 04:00:00 GMT", make_zip([acme()])
+    with pytest.raises(BulkFileError, match="1 companies, 3 are stored"):
+        ing.bulk()
+    assert EdgarStore(settings=settings).companies().height == 3
+    assert ing.bulk(force=True).done == 1                            # on request, as before
+
+
+def test_filers_profiles_are_refreshed_when_the_bulk_profiles_fail(settings, monkeypatch):
+    sub = lambda name: submission(1111, name, [("10-K", "2024-02-15")])  # noqa: E731
+    fake = FakeSecWithProfiles([acme()], [sub("ACME CORP")])
+    ing = Ingestor(settings, client=fake)
+    ing.profiles()
+    _aged(ing, "profiles_loaded_at")
+    fake.subs["0000001111"]["name"] = "ACME HOLDINGS INC"
+    assert "1 profile(s) refreshed" in ing._sync_profiles(["0000001111"])          # unchanged bulk file
+    assert EdgarStore(settings=settings).profiles(1111)["name"][0] == "ACME HOLDINGS INC"
+
+    def fails(*a, **k):
+        raise zipfile.BadZipFile("cut off")
+
+    monkeypatch.setattr(ing, "profiles", fails)
+    fake.subs["0000001111"]["name"] = "ACME INC"
+    note = ing._sync_profiles(["0000001111"])
+    assert "bulk refresh failed" in note and "1 profile(s) refreshed" in note
+    assert EdgarStore(settings=settings).profiles(1111)["name"][0] == "ACME INC"
+
+
+def test_a_submissions_file_with_far_fewer_companies_is_not_loaded(settings):
+    subs = [submission(c, f"CO {c}", [("10-K", "2024-02-15")]) for c in (1111, 2222, 3333)]
+    ing = Ingestor(settings, client=FakeSecWithProfiles([acme()], subs))
+    ing.profiles()
+    fake = FakeSecWithProfiles([acme()], subs[:1])
+    fake.modified = "Sat, 01 Jun 2024 04:00:00 GMT"
+    with pytest.raises(BulkFileError, match="1 companies, 3 are stored"):
+        Ingestor(settings, client=fake).profiles()
+    assert EdgarStore(settings=settings).profiles().height == 3
+
+
+def test_cli_backfill_says_why_a_bulk_file_was_refused(loaded, settings, monkeypatch):
+    from edgar_cortical_node import _ingest
+    from edgar_cortical_node.cli import app
+    from typer.testing import CliRunner
+
+    fake = loaded["fake"]
+    fake.modified, fake.zip_bytes = "Sat, 01 Jun 2024 04:00:00 GMT", make_zip([acme()])
+    monkeypatch.setattr(_ingest, "SecClient", lambda *a, **k: fake)
+    r = CliRunner().invoke(app, ["backfill"], env={"EDGAR_DATA_ROOT": str(settings.data_root)})
+    assert r.exit_code == 1 and "not loaded" in r.output and not isinstance(r.exception, RuntimeError)

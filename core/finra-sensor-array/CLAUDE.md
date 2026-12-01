@@ -46,8 +46,15 @@ Invariants:
   short volume from the next trading day.
 - Symbols are not identifiers: never join to other data by symbol; go through the security master
   (vinculum).
-- A day without data is recorded as empty only after it would surely have been published
-  (3 business days later), so an early request never hides a day.
+- A short interest date without data is recorded as empty only after it would surely have been
+  published (3 business days later), so an early request never hides a day.
+- Short volume days are never "empty": FINRA posts every file but the ADF's (FNRA) for every
+  session, even an empty one (checked 2009-2026), and answers 403 for a missing file and a refused
+  request alike. A day is done only with all of `required(d)`; the OTC file alone is not a day;
+  missing files are asked for again for 3 business days, then fail. A stored day is never
+  replaced by an answer reporting fewer markets (`JobResult.kept`).
+- Refresh windows count business days (nightly runs skip Sunday and Monday).
+- An empty page before Record-Total is reached is an error, never a short answer.
 - Short volume = consolidated NMS file (2018-08+) or the sum of FNSQ+FNYX+FNRA before, plus ORF
   (OTC); the consolidated file equals the facility sum (checked).
 - Tests are offline (fake client); never hit FINRA in tests.

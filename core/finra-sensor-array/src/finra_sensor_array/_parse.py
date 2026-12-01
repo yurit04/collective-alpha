@@ -46,6 +46,12 @@ def facilities(day: date) -> tuple[str, ...]:
     return (("CNMS",) if day >= CNMS_START else FACILITIES_BEFORE_CNMS) + (OTC_FACILITY,)
 
 
+def required(day: date) -> tuple[str, ...]:
+    """The files FINRA posts for every trading day, the main one first. The ADF's (FNRA) is
+    missing on many days before 2018, when nothing traded there."""
+    return tuple(f for f in facilities(day) if f != "FNRA")
+
+
 def short_interest_frame(settlement: date, rows: list[dict[str, Any]],
                          fetched_at: datetime | None = None) -> pl.DataFrame:
     if not rows:
