@@ -18,6 +18,8 @@ User docs: README.md in this folder. Design: docs/decisions/0019-ocular-implant.
 | `json_text(value, line=100)` | `--json` layout: indent 2, lists of plain values on one line when they fit; `default=str` (dates as text) |
 | `setup_logging(name, verbose=False, log_file=None)`, `add_log_file(logger, path)` | the package logger to stderr as `HH:MM:SS message` (level shown only when not INFO) and in full (`asctime levelname name message`) to a file; `log_file` may be a function, called only when the handlers are first set up; a file that cannot be opened is skipped; a second call only sets the level. Every CLI's callback uses it (tests/test_shared_helpers.py checks) |
 | `fail(message, code=1)` | the message in red on stderr, then exit `code` (no traceback): for a store not built, an unknown ticker or CIK, a day without data. Say what was not found and what to run or pass instead |
+| `short_errors(*kinds)` | decorator: a command whose errors of these kinds (`FileNotFoundError` for a store not built, a package's `ConfigError`) print as `fail(str(exc))`. Put it under `@one_writer` |
+| `years_option(value)` | typer callback for comma-separated years |
 | `day_option(value)` | typer callback for every date option or argument (a value or a list; None passes): a value whose first 10 characters are not YYYY-MM-DD is a usage error (exit 2) naming the option |
 | `WriterLock(root, name="writer.lock")`, `exclusive`, `one_writer`, `BusyError` | one writing job per data store: a flock on `<root>/_run/writer.lock`, `with self.writer("sync"):` (reentrant within the object; BusyError names the job that holds it). `@exclusive` on a method holds `self.writer`; `@one_writer` on a CLI command exits 2 with the message (what `collective run` retries) |
 | `job_state(printed)`, `job_schedule(plist_path)`, `job_rows(label, info, missing)` | launchd jobs for `service status`: `launchctl print` text -> state, pid, last_exit_code (the job's own lines); a plist -> weekdays, times, at_login, restart ("after a failure"/"always"), log ({} when unreadable); `info` (installed, loaded, plist, plus those) -> rows job, installed (`missing` says what to do when not), loaded, state, schedule, log. Pure: the caller runs launchctl |
@@ -31,7 +33,7 @@ _time.py      ET, et_time
 _frames.py    frame_text
 _logging.py   setup_logging, add_log_file
 _jobs.py      job_state, job_schedule, job_rows
-_cli.py       fail, day_option (typer)
+_cli.py       fail, short_errors, day_option, years_option (typer)
 _lock.py      WriterLock, exclusive, one_writer, BusyError
 ```
 

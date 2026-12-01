@@ -24,6 +24,7 @@ from ocular_implant import (
     json_text,
     one_writer,
     setup_logging,
+    short_errors,
     table,
     terminal_width,
     yes_no,
@@ -57,8 +58,11 @@ _state: dict = {}
 
 def _settings() -> Settings:
     if "settings" not in _state:
-        overrides = {"data_root": _state["data_root"]} if _state.get("data_root") else {}
-        _state["settings"] = load_settings(**overrides)
+        try:
+            overrides = {"data_root": _state["data_root"]} if _state.get("data_root") else {}
+            _state["settings"] = load_settings(**overrides)
+        except ConfigError as exc:
+            fail(str(exc))
     return _state["settings"]
 
 
@@ -210,6 +214,7 @@ def datasets() -> None:
 # ---------------------------------------------------------------------- backfill
 @backfill_app.command("initial")
 @one_writer
+@short_errors(ConfigError)
 def backfill_initial(
     since: Annotated[str | None, typer.Option(callback=day_option, help="First date (default: earliest available, 2003-09-10).")] = None,
     minute: Annotated[bool, typer.Option(help="Include minute bars (about 100 GB for full history).")] = True,
@@ -223,6 +228,7 @@ def backfill_initial(
 
 @backfill_app.command("history")
 @one_writer
+@short_errors(ConfigError)
 def backfill_history(
     dataset: Annotated[str, typer.Option(help=f"One of: {', '.join(FLAT_DATASETS)}.")],
     start: Annotated[str, typer.Option(callback=day_option, help="First date, YYYY-MM-DD.")],
@@ -244,16 +250,21 @@ def backfill_history(
 
 @backfill_app.command("rest")
 @one_writer
+@short_errors(ConfigError)
 def backfill_rest(
     names: Annotated[list[str] | None, typer.Argument(help=f"Datasets (default all): {', '.join(REST_DATASETS)}.")] = None,
     full: Annotated[bool, typer.Option(help="Ignore saved progress and re-pull full history.")] = False,
 ) -> None:
     """Refresh REST datasets (incremental by default)."""
+    unknown = [n for n in names or [] if n not in REST_DATASETS]
+    if unknown:
+        fail(f"unknown dataset(s) {', '.join(unknown)}; choose from {', '.join(sorted(REST_DATASETS))}")
     _report(_ingestor().rest(names or None, full=full))
 
 
 @app.command()
 @one_writer
+@short_errors(ConfigError)
 def sync() -> None:
     """Daily catch-up: new day/minute bars plus incremental REST refreshes; prunes old live data."""
     _report(_ingestor().sync())
@@ -261,6 +272,7 @@ def sync() -> None:
 
 @app.command()
 @one_writer
+@short_errors(ConfigError)
 def verify(
     dataset: Annotated[str, typer.Option(help=f"One of: {', '.join(FLAT_DATASETS)}.")] = "bars_minute",
     start: Annotated[str | None, typer.Option(callback=day_option)] = None,
@@ -268,6 +280,8 @@ def verify(
     repair: Annotated[bool, typer.Option(help="Re-download missing or broken days.")] = False,
 ) -> None:
     """Find days that are missing from the store or whose files are damaged."""
+    if dataset not in FLAT_DATASETS:
+        fail(f"unknown dataset '{dataset}'; choose from {', '.join(FLAT_DATASETS)}")
     report = _ingestor().verify(dataset, start, end, repair=repair)
     for kind in ("missing", "broken", "unrepairable"):
         days = report[kind]
@@ -447,6 +461,7 @@ def _service_rows(name: str, info: dict) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------- identity
 @identity_app.command("build")
 @one_writer
+@short_errors(ConfigError)
 def identity_build(
     fetch: Annotated[bool, typer.Option(help="Download missing snapshots and dated lookups first.")] = True,
 ) -> None:

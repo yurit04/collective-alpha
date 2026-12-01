@@ -6,9 +6,16 @@ from __future__ import annotations
 from typing import Annotated
 
 import typer
-from ocular_implant import fail, json_text, table, terminal_width
+from ocular_implant import (
+    fail,
+    json_text,
+    short_errors,
+    table,
+    terminal_width,
+)
 
 from ._checks import collect, render, to_json
+from ._config import ConfigError
 
 app = typer.Typer(help="unicomplex: orchestration for the collective.", no_args_is_help=True,
                   pretty_exceptions_show_locals=False)
@@ -26,6 +33,7 @@ def main() -> None:
 
 
 @app.command()
+@short_errors(ConfigError)
 def status(
     as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
 ) -> None:
@@ -38,6 +46,7 @@ def status(
 
 
 @app.command()
+@short_errors(ConfigError)
 def run(
     only: Annotated[str | None, typer.Option(help="Comma-separated steps to run (default: all).")] = None,
     skip: Annotated[str | None, typer.Option(help="Comma-separated steps to leave out.")] = None,
@@ -74,6 +83,7 @@ def run(
 
 
 @app.command()
+@short_errors(ConfigError)
 def runs(
     n: Annotated[int, typer.Option("-n", help="How many recent runs.")] = 10,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -94,6 +104,7 @@ def runs(
 
 
 @app.command()
+@short_errors(ConfigError)
 def roots(
     as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
     tsv: Annotated[bool, typer.Option(
@@ -117,6 +128,7 @@ def roots(
 
 
 @service_app.command("install")
+@short_errors(ConfigError)
 def service_install(
     replace: Annotated[bool, typer.Option(
         help="First remove the per-package sync/build schedules (never the Massive stream).")] = False,
@@ -139,6 +151,7 @@ def service_install(
 
 
 @service_app.command("remove")
+@short_errors(ConfigError)
 def service_remove() -> None:
     """Unload and delete the launchd job (the per-package schedules are not reinstalled)."""
     from . import _services
@@ -147,6 +160,7 @@ def service_remove() -> None:
 
 
 @service_app.command("status")
+@short_errors(ConfigError)
 def service_status(
     as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
 ) -> None:

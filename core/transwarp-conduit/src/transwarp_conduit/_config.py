@@ -67,7 +67,9 @@ def find_config_file(start: Path | None = None) -> Path | None:
     explicit = os.environ.get("COLLECTIVE_CONFIG")
     if explicit:
         p = Path(explicit).expanduser()
-        return p if p.is_file() else None
+        if not p.is_file():
+            raise ConduitError(f"COLLECTIVE_CONFIG points to a missing file: {p}")
+        return p
     here = (start or Path.cwd()).resolve()
     for d in (here, *here.parents):
         if (d / "collective.toml").is_file():

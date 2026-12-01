@@ -2,22 +2,24 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Annotated
 
 import polars as pl
 import typer
+from massive_subspace_stream import ConfigError as MassiveConfigError
 from ocular_implant import (
     add_log_file,
     compact,
     count,
     day_option,
+    duration,
     fail,
     frame_text,
     json_text,
     one_writer,
     setup_logging,
+    short_errors,
     table,
     terminal_width,
 )
@@ -62,6 +64,7 @@ def _file_log() -> None:
 
 
 @app.command()
+@short_errors(MassiveConfigError)
 def plan(
     end: Annotated[str | None, typer.Option(callback=day_option, help="Last day (default yesterday).")] = None,
     recent_months: Annotated[int | None, typer.Option(help="Every-day window (default: the setting, 6).")] = None,
@@ -93,6 +96,7 @@ def plan(
 
 @app.command()
 @one_writer
+@short_errors(MassiveConfigError)
 def run(
     end: Annotated[str | None, typer.Option(callback=day_option, help="Last day of the schedule (default yesterday).")] = None,
     sets: Annotated[str | None, typer.Option(help="Comma-separated sets: recent, sample, event.")] = None,
@@ -112,11 +116,13 @@ def run(
 
 @app.command("measure-stored")
 @one_writer
+@short_errors(MassiveConfigError, FileNotFoundError)
 def measure_stored(day: Annotated[str, typer.Argument(callback=day_option, help="Trading date YYYY-MM-DD.")]) -> None:
     """Measure a day whose full trades and quotes are already in the Massive store (no download)."""
     _file_log()
     rec = _matrix().measure_stored(day)
-    typer.echo(json.dumps(rec, indent=1, default=str))
+    made = ", ".join(f"{count(n)} {name} rows" for name, n in rec["rows"].items())
+    typer.echo(f"{day}: {made}; measured in {duration(rec['measure_s'])}")
 
 
 @app.command()

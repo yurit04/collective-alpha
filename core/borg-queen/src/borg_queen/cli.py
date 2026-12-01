@@ -14,6 +14,7 @@ from ocular_implant import (
     json_text,
     one_writer,
     setup_logging,
+    short_errors,
     table,
     terminal_width,
 )
@@ -29,8 +30,9 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> N
 
 @app.command()
 @one_writer
+@short_errors(FileNotFoundError)
 def build(start: Annotated[str, typer.Option(callback=day_option, help="First month of exposures.")] = "2011-01-01",
-          top: Annotated[int, typer.Option(help="Estimation universe: top N companies.")] = 1000) -> None:
+          top: Annotated[int, typer.Option(min=1, help="Estimation universe: top N companies.")] = 1000) -> None:
     """Estimate the risk model from `start` and write it under the data root."""
     from ._model import RiskModel, RiskSettings
 
@@ -73,6 +75,7 @@ def status(as_json: Annotated[bool, typer.Option("--json", help="Machine-readabl
 
 
 @app.command()
+@short_errors(FileNotFoundError)
 def check() -> None:
     """Forecast against realized risk on test portfolios; the market factor against SPY."""
     from ._model import RiskModel

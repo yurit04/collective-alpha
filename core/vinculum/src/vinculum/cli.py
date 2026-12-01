@@ -18,9 +18,11 @@ from ocular_implant import (
     json_text,
     one_writer,
     setup_logging,
+    short_errors,
     size,
     table,
     terminal_width,
+    years_option,
 )
 
 from ._config import ConfigError, Settings, load_settings
@@ -60,20 +62,18 @@ def main(
 
 @app.command()
 @one_writer
+@short_errors(FileNotFoundError)
 def build(
-    years: Annotated[str | None, typer.Option(help="Only rewrite these market-cap years, e.g. 2024,2025.")] = None,
+    years: Annotated[str | None, typer.Option(callback=years_option, help="Only rewrite these market-cap years, e.g. 2024,2025.")] = None,
 ) -> None:
     """Rebuild the CIK map, share counts, basis ratios and the daily market-cap table."""
     v = _vinculum()
-    try:
-        info = v.build([int(y) for y in years.split(",")] if years else None)
-    except FileNotFoundError as exc:
-        fail(str(exc))
-    del info                                         # build.json holds it all; status reads it back
+    v.build([int(y) for y in years.split(",")] if years else None)
     typer.echo("\n".join(table(_status_rows(v.status()), terminal_width())))
 
 
 @app.command()
+@short_errors(FileNotFoundError)
 def check() -> None:
     """Known market caps, class handling, top companies, agreement with Massive, coverage."""
     results = _vinculum().check()

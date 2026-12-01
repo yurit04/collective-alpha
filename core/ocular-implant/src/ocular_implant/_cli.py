@@ -3,6 +3,8 @@ mistake in what was typed."""
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from datetime import date
 from typing import NoReturn
 
@@ -14,6 +16,27 @@ def fail(message: str, code: int = 1) -> NoReturn:
     2: busy or refused, as the commands document)."""
     typer.secho(message, fg=typer.colors.RED, err=True)
     raise typer.Exit(code)
+
+
+def short_errors(*kinds: type[Exception]) -> Callable:
+    """A CLI command whose errors of these kinds (a store not built, no credentials: nothing a
+    traceback explains) print as a short message, exit 1."""
+    def decorate(command: Callable) -> Callable:
+        @functools.wraps(command)
+        def run(*args, **kwargs):
+            try:
+                return command(*args, **kwargs)
+            except kinds as exc:
+                fail(str(exc))
+        return run
+    return decorate
+
+
+def years_option(value: str | None) -> str | None:
+    """A Typer callback for comma-separated years (`2024,2025`), returned unchanged."""
+    if value is not None and not all(y.strip().isdigit() and len(y.strip()) == 4 for y in value.split(",")):
+        raise typer.BadParameter(f"{value!r} is not a list of years: use 2024 or 2024,2025")
+    return value
 
 
 def day_option(value: str | list[str] | None) -> str | list[str] | None:

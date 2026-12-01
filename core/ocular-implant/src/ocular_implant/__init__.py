@@ -7,12 +7,13 @@
 - `et_time`, `ET`: timestamps in US Eastern, to the minute
 - `json_text`: the `--json` layout (indent 2, short plain lists on one line)
 - `setup_logging`, `add_log_file`: short terminal lines, full log files
-- `fail`, `day_option`: a short error and an exit code; a Typer check for date options
+- `fail`, `short_errors`: a short error and an exit code
+- `day_option`, `years_option`: Typer checks for date and year options
 - `WriterLock`, `exclusive`, `one_writer`, `BusyError`: one writing job per data store (exit 2)
 - `job_state`, `job_schedule`, `job_rows`: a launchd job as `service status` reports it
 """
 
-from ._cli import day_option, fail
+from ._cli import day_option, fail, short_errors, years_option
 from ._frames import frame_text
 from ._jobs import job_rows, job_schedule, job_state
 from ._lock import BusyError, WriterLock, exclusive, one_writer
@@ -23,4 +24,5 @@ from ._time import ET, et_time
 
 __all__ = ["ET", "BusyError", "WriterLock", "add_log_file", "check_text", "compact", "count", "day_option",
            "duration", "et_time", "exclusive", "fail", "frame_text", "job_rows", "job_schedule", "job_state",
-           "json_text", "one_writer", "setup_logging", "size", "table", "terminal_width", "yes_no"]
+           "json_text", "one_writer", "setup_logging", "short_errors", "size", "table", "terminal_width",
+           "years_option", "yes_no"]

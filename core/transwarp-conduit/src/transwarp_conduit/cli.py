@@ -38,7 +38,7 @@ def _conduit():
     from ._config import load_settings
 
     over = {"port": _state["port"]} if _state.get("port") else {}
-    return Conduit(load_settings(**over))
+    return _run(lambda: Conduit(load_settings(**over)))
 
 
 def _run(fn):
@@ -52,7 +52,10 @@ def _run(fn):
 
 
 def _targets(path: Path, on: str | None) -> pl.DataFrame:
-    t = pl.read_parquet(path) if path.suffix == ".parquet" else pl.read_csv(path)
+    try:
+        t = pl.read_parquet(path) if path.suffix == ".parquet" else pl.read_csv(path)
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        raise typer.BadParameter(f"cannot read {path}: {str(exc).splitlines()[0]}") from None
     missing = {"security_id", "weight"} - set(t.columns)
     if missing:
         raise typer.BadParameter(f"{path} needs columns security_id and weight (missing {', '.join(missing)})")
