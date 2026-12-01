@@ -147,7 +147,8 @@ holdout shows (it was then run anyway; see below).
 
 ### Holdout, 2016 to 2026-11-27 (notebook 02)
 
-Run once, after the development verdict, at the user's request. **Still no-go:** T2 passes every
+Run once, after the development verdict, at the user's request (and again unchanged on 2026-11-30 on the
+rebuilt data, decisions as before). **Still no-go:** T2 passes every
 holdout test, but not the development gate.
 
 | | T2 | Always on | SPY | SHY |
@@ -164,7 +165,7 @@ holdout test, but not the development gate.
 | Development Sharpe with lag 2 / doubled costs > 0 | 0.47 / 0.44 | yes |
 | Holdout Sharpe ≥ 0.40 | 0.56 | yes |
 | Holdout max drawdown ≥ -20% | -8% | yes |
-| Holdout Sharpe above always-on | 0.563 vs 0.560 | yes, by a hair |
+| Holdout Sharpe above always-on | 0.562 vs 0.560 | yes, by a hair |
 
 - **Development and holdout agree** (Sharpe 0.46 and 0.56), unlike tertiary-adjunct's long-only
   book, which flipped from losing to winning.

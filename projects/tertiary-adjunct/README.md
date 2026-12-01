@@ -87,37 +87,38 @@ whatever the holdout shows.
 
 | Form | Chosen | Figure (C1 / C2 / C3) | Deflated Sharpe | Lag 2 | Costs × 2 | Gate |
 |---|---|---|---|---|---|---|
-| Long-short | C3 | net Sharpe 0.24 / 0.41 / **0.44** | 0.82 (needs 0.90) | 0.43 | 0.27 | fails |
-| Long-only | C1 | net IR vs SPY **-0.13** / -0.76 / -0.64 | 0.14 | -0.13 | -0.20 | fails |
+| Long-short | C3 | net Sharpe 0.22 / 0.38 / **0.40** | 0.79 (needs 0.90) | 0.39 | 0.23 | fails |
+| Long-only | C1 | net IR vs SPY **-0.14** / -0.77 / -0.64 | 0.13 | -0.14 | -0.21 | fails |
 
 - **Long-short.**
-  - 3.9%/yr net at 10% volatility, max drawdown -23%.
-  - Robust to lag and costs, but seven years at a 0.44 Sharpe ratio are not enough to tell it
-    from zero after three trials. Even undeflated, the probability is 0.87.
+  - 3.5%/yr net at 10% volatility, max drawdown -22%.
+  - Robust to lag and costs, but seven years at a 0.40 Sharpe ratio are not enough to tell it
+    from zero after three trials. Even undeflated, the probability is 0.85.
   - Nearly all the return came in 2015. It has been flat to down since 2016.
 - **Long-only.**
-  - Every score trailed SPY net: C1 by 1.1%/yr, C2 by 4.7%/yr and C3 by 3.8%/yr.
+  - Every score trailed SPY net: C1 by 1.2%/yr, C2 by 4.8%/yr and C3 by 3.8%/yr.
   - A value-and-quality tilt within large caps lost to large-cap growth over these years.
 - **Costs at $100k.**
-  - Long-short pays about 1.6%/yr: 0.6% half-spread and impact, 0.3% borrow, and 0.7% IBKR
-    commission (about 107 orders a rebalance). Commission alone takes 0.07 off its Sharpe ratio.
+  - Long-short pays about 1.7%/yr: 0.6% half-spread and impact, 0.3% borrow, and 0.8% IBKR
+    commission (about 107 orders a rebalance). Commission alone takes 0.08 off its Sharpe ratio.
   - Long-only pays about 0.4%/yr.
   - Whole shares cost almost nothing next to fractional ones.
 
-### Holdout, 2020 to 2026-11-19 (notebook 02)
+### Holdout, 2020 to 2026-11-27 (notebook 02)
 
-Run once, after the development verdict, at the user's request. **Still no-go for both.**
+Run once, after the development verdict, at the user's request (and again unchanged on 2026-11-30 on the
+rebuilt data, decisions as before). **Still no-go for both.**
 
 | Form | Holdout figure | Other holdout tests | Holdout | Development gate | Go |
 |---|---|---|---|---|---|
-| Long-short C3 | net Sharpe 0.14 (needs 0.30) | max drawdown -36% (limit -20%) | fails | fails (DSR 0.82) | no |
-| Long-only C1 | net IR vs SPY 0.73 | +5.1%/yr above SPY; relative drawdown -12% | passes | fails (DSR 0.14, negative at lag 2 and costs x2) | no |
+| Long-short C3 | net Sharpe 0.17 (needs 0.30) | max drawdown -34% (limit -20%) | fails | fails (DSR 0.79) | no |
+| Long-only C1 | net IR vs SPY 0.74 | +5.1%/yr above SPY; relative drawdown -12% | passes | fails (DSR 0.13, negative at lag 2 and costs x2) | no |
 
 - **Long-short.**
-  - 2020 lost 30%: the book was long quality and value and short the names that led the rebound from the March low.
+  - 2020 lost 29%: the book was long quality and value and short the names that led the rebound from the March low.
   - It has made about 7%/yr since 2021, too little to tell from luck within the holdout.
 - **Long-only C1 turned around.**
-  - It went from -1.1%/yr against SPY in development to +5.1%/yr in the holdout, with most of
+  - It went from -1.2%/yr against SPY in development to +5.1%/yr in the holdout, with most of
     the gain in 2023-2025.
   - In those years it held NVDA, AAPL, META, MA and TSM at the 5% cap.
   - It still is not a go: development was negative, C1 had already been seen on 2013-2026 in

@@ -118,10 +118,10 @@ Optimizer(rm, cm).solve(alpha_one_date, on, current_weights, market)  # one reba
 
 | AUM | optimized net return / Sharpe / turnover | quintile net Sharpe | quintile sector-neutral net Sharpe |
 |---|---|---|---|
-| none | 4.9% / 0.56 / 9.3× | 0.57 | 0.55 |
-| $10M | 4.2% / 0.50 / 6.7× | 0.50 | 0.46 |
-| $100M | 3.3% / 0.41 / 4.8× | 0.36 | 0.29 |
-| $1B | 2.9% / 0.39 / 2.9× | -0.01 | -0.17 |
+| none | 5.3% / 0.61 / 9.2× | 0.56 | 0.55 |
+| $10M | 4.4% / 0.52 / 6.6× | 0.49 | 0.47 |
+| $100M | 3.5% / 0.43 / 4.8× | 0.35 | 0.29 |
+| $1B | 2.9% / 0.40 / 2.8× | -0.02 | -0.16 |
 
 Small, it matches the quintile books while holding sectors to 1% (quintile: up to 23%); large,
 it keeps earning where they lose money. Every rebalance solved without relaxing. Realized

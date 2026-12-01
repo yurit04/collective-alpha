@@ -31,15 +31,15 @@ Parameters: `configs/trials.toml`. Strategies: `src/assimilation_trials/__init__
 (`momentum`, `overnight`, `breakout`, `reversal`, `stats_by_period`). Needs the nanoprobe
 summaries (`uv run nanoprobe build`).
 
-## Results (2026-11-13, measured spreads)
+## Results (2026-11-30, measured spreads)
 
 | Study | Gross /yr | Net /yr | Net t | Turnover /yr | Earns, bp per unit traded | Pays, bp |
 |---|---|---|---|---|---|---|
-| Momentum, SPY | +1.7% | -2.9% | -2.4 | 504 | 0.36 | 0.91 |
+| Momentum, SPY | +1.7% | -2.9% | -2.4 | 502 | 0.36 | 0.91 |
 | Overnight, SPY | +7.9% | +3.4% | +1.7 | 504 | 1.64 | 0.85 |
 | Intraday, SPY | +2.6% | -1.7% | -0.2 | 504 | 0.71 | 0.85 |
-| Breakout, SPY and QQQ | -2.0% | -6.3% | -2.7 | 430 | -0.34 | 1.03 |
-| Reversal, top 500 | +2.1% | -15.4% | -13.0 | 504 | 0.44 | 3.73 |
+| Breakout, SPY and QQQ | -2.0% | -6.1% | -2.6 | 428 | -0.34 | 1.01 |
+| Reversal, top 500 | +2.1% | -15.3% | -12.9 | 504 | 0.44 | 3.71 |
 
 - At $1M, none of the intraday effects pays for its trading. Holding SPY overnight through
   the auctions is the only positive one after costs, and it is weak (t 1.7).
@@ -49,7 +49,7 @@ summaries (`uv run nanoprobe build`).
   times the measured time-of-day profile; SPY and QQQ pay their own measured effective
   half-spreads (0.12 and 0.16 bp, flat through the day). Against the 2026-11-05 run with
   modelled spreads, SPY's spread fell from 0.50 to 0.12 bp (momentum's cost 1.10 to 0.91 bp)
-  and the reversal's entry spread rose from 2.2 to 2.7 bp (cost 3.46 to 3.73 bp). No verdict
+  and the reversal's entry spread rose from 2.2 to 2.7 bp (cost 3.46 to 3.71 bp). No verdict
   changed.
 - For SPY the verdict turns on impact, which is still modelled: 0.66 bp for a $1M order. Without
   it (measured half-spread plus commission, about 0.25 bp per unit traded), momentum would keep
