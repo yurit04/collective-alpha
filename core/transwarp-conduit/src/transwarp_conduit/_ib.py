@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from ._broker import CONTRACTS, FILLS, ORDERS, POSITIONS, OrderRequest, empty
+from ._broker import CONTRACTS, FILLS, ORDERS, POSITIONS, OrderRequest, PlacementError, empty
 from ._config import ConduitError, ConduitSettings
 
 log = logging.getLogger("transwarp_conduit")
@@ -165,6 +165,11 @@ class IBBroker:
         self._writable()
         m = self._ib_mod
         trades = []
+
+        def placed() -> pl.DataFrame:
+            rows = [self._order_row(t) for t in trades]
+            return pl.DataFrame(rows, schema=ORDERS) if rows else empty(ORDERS)
+
         for o in orders:
             c = m.Contract(conId=o.con_id, symbol=o.symbol, secType="STK", exchange="SMART", currency="USD",
                            primaryExchange=o.primary_exchange or "")
@@ -172,10 +177,12 @@ class IBBroker:
                             account=self._account, orderRef=o.order_ref, transmit=True)
             if o.limit_price is not None:
                 order.lmtPrice = o.limit_price
-            trades.append(self.ib.placeOrder(c, order))
+            try:
+                trades.append(self.ib.placeOrder(c, order))
+            except Exception as exc:  # the connection dropped: say what was already sent
+                raise PlacementError(f"{type(exc).__name__}: {exc}", placed()) from exc
         self.ib.sleep(1.0)
-        rows = [self._order_row(t) for t in trades]
-        return pl.DataFrame(rows, schema=ORDERS) if rows else empty(ORDERS)
+        return placed()
 
     def cancel(self, order_ids: list[int]) -> int:
         self._writable()

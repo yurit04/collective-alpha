@@ -46,6 +46,15 @@ happened at the clock's time: during the session it uses the previous close even
 already holds the day's (a fixed clock in a rehearsal, or a re-run after the nightly sync). The
 demo notebook's 10:00 ET rehearsal had been priced at that day's close.
 
+*Added 2026-11-29 (review fixes):* prices are put in today's shares (a split between the price
+date and today is applied, with a warning, rather than blocking the name). The ratio is Massive's and cannot be confirmed by a price yet,
+so the warning asks to check that the account shows post-split shares. A failed contract re-check
+keeps the old mapping; the MOC cutoff and the MKT session check follow the sheet; a sheet cut off
+while being sent is `partial`, its placed orders are journaled and its names count as ordered. A
+position is managed by security: one under a new contract id (a reverse split) is recognized
+through the same FIGI or symbol-and-name check, and a name still held under another contract
+than the one to be ordered is blocked.
+
 ## First check against IB (paper, read-only, 2026-11-04)
 The 458 names of that book: 420 resolved by FIGI and 38 by symbol, none blocked; lookups take
 about 10 s. The first version matched by symbol and name only and blocked 24 correct names,

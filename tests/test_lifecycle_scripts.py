@@ -86,6 +86,29 @@ def test_reset_deletes_the_stores_and_the_folder_left_with_only_finder_litter(tm
     assert not data.exists()                                                 # .DS_Store did not keep it
 
 
+@pytest.mark.parametrize("kept", ["conduit", "adaptation"])
+@pytest.mark.parametrize("via", ["parent", "symlink", "same"])
+def test_reset_refuses_a_store_that_holds_a_kept_one(tmp_path, kept, via):
+    """`rm -rf` of the outer root would take the journal or the archive with it."""
+    outer = tmp_path / "outer"
+    inner = outer / "deep" / "kept"
+    inner.mkdir(parents=True)
+    (inner / "orders.parquet").write_bytes(b"x")
+    root = {"parent": outer, "symlink": tmp_path / "link", "same": inner}[via]
+    if via == "symlink":
+        root.symlink_to(outer)
+    stores = tmp_path / "stores"
+    env = {**{var: str(stores / name) for name, var in VARS.items()}, VARS["massive"]: str(root), VARS[kept]: str(inner)}
+    res = subprocess.run([BASH, str(RESET), "--dry-run"], env={**os.environ, **env}, capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, timeout=120)
+    assert res.returncode == 1 and "refusing to delete massive" in res.stderr and kept in res.stderr
+    flag = {"conduit": "--include-journal", "adaptation": "--include-archive"}[kept]
+    res = subprocess.run([BASH, str(RESET), "--dry-run", flag], env={**os.environ, **env}, capture_output=True,
+                         text=True, stdin=subprocess.DEVNULL, timeout=120)
+    assert res.returncode == 0, res.stderr                                   # asked for: both go
+    assert (inner / "orders.parquet").exists()
+
+
 def test_reset_with_nothing_there_says_clean(tmp_path):
     res = run(RESET, "--dry-run", "--include-journal", tmp=tmp_path)
     assert res.returncode == 0, res.stderr

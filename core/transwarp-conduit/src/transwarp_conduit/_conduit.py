@@ -12,9 +12,9 @@ from zoneinfo import ZoneInfo
 
 import polars as pl
 
-from ._broker import Broker, OrderRequest
+from ._broker import Broker, OrderRequest, PlacementError
 from ._config import ConduitError, ConduitSettings, is_paper, load_settings, mask
-from ._contracts import OK, ContractBook
+from ._contracts import OK, ContractBook, ib_symbol
 from ._journal import Journal
 from ._orders import OrderSheet, make_orders, positions_hash
 
@@ -100,14 +100,34 @@ class Conduit:
 
     def _classify(self, positions: pl.DataFrame, target_ids: set[str]) -> tuple[pl.DataFrame, pl.DataFrame]:
         """Split positions into managed (security_id, con_id, shares) and unmanaged ones. A
-        position is managed if it is a target or this package has ordered it before."""
-        sid = self.book.by_con_id()
-        traded = self.journal.traded_con_ids()
+        position is managed if its security is a target or this package has ordered it before,
+        under this contract or another one."""
+        contracts = self.journal.traded_contracts()
+        sid = {**contracts, **self.book.by_con_id()}
+        traded, traded_ids = self.journal.traded_con_ids(), set(contracts.values())
         p = positions.with_columns(pl.col("con_id").replace_strict(sid, default=None, return_dtype=pl.String)
                                    .alias("security_id"))
-        managed = p.filter((pl.col("security_id").is_in(list(target_ids)) | pl.col("con_id").is_in(list(traded)))
+        managed = p.filter((pl.col("security_id").is_in(list(target_ids | traded_ids)) | pl.col("con_id").is_in(list(traded)))
                            & pl.col("security_id").is_not_null())
         return managed.select("security_id", "con_id", "shares"), p.join(managed.select("con_id"), on="con_id", how="anti")
+
+    def _recognize(self, positions: pl.DataFrame, target_ids: set[str], on: date, broker: Broker) -> None:
+        """Positions under contracts not seen before whose symbol is a target's or one this
+        package has traded: ask IB for that security's contract again, so a stock that got a new
+        contract id (a reverse split, a new CUSIP) is still known. The check is ContractBook's:
+        another company under the symbol stays unknown."""
+        contracts = self.journal.traded_contracts()
+        known = {**contracts, **self.book.by_con_id()}
+        new = set(positions.filter(~pl.col("con_id").is_in(list(known)))["symbol"].to_list())
+        ids = target_ids | set(contracts.values())
+        if not new or not ids:
+            return
+        cached = self.book.cached().select("security_id", "ib_symbol")
+        names = {*self.book.identities(sorted(ids), on).select("security_id", "ticker").iter_rows()}
+        symbols = {*cached.iter_rows(), *((s, ib_symbol(t)) for s, t in names if t)}
+        ask = sorted({s for s, sym in symbols if s in ids and sym in new})
+        if ask:
+            self.book.resolve(ask, on, broker, refresh=True)
 
     def closed_through(self) -> date:
         """The newest day whose close has happened at now(): today once its session has closed,
@@ -119,18 +139,32 @@ class Conduit:
     def market(self, ids: list[str], on: date) -> pl.DataFrame:
         """security_id, price (last raw close on or before `on`, and never after
         `closed_through()`: a plan made during the session uses the previous close even when the
-        clock is fixed or the store already holds the day), adv, vol, price_date."""
+        clock is fixed or the store already holds the day), adv, vol, price_date, split_factor.
+
+        The price is in today's shares, as the broker's positions are: splits after price_date,
+        up to today (the day orders go out, whatever `on` is), are applied to it. split_factor is
+        their product (1.0: none); null, and the price with it, when a ratio is unusable."""
         on = min(on, self.closed_through())
         r = self.engine.returns(ids, on - timedelta(days=MARKET_LOOKBACK_DAYS), on)
         r = r.filter(pl.col("raw_close").is_not_null()).sort("date")
-        return r.group_by("security_id").agg(pl.col("raw_close").last().alias("price"), pl.col("adv").last(),
-                                             pl.col("vol").last(), pl.col("date").last().alias("price_date"))
+        m = r.group_by("security_id").agg(pl.col("raw_close").last().alias("price"), pl.col("adv").last(),
+                                          pl.col("vol").last(), pl.col("date").last().alias("price_date"))
+        ok = (pl.col("split_from") > 0) & (pl.col("split_to") > 0)
+        f = (self.store.security_actions("splits").join(m.select("security_id", "price_date"), on="security_id")
+             .filter((pl.col("execution_date") > pl.col("price_date")) & (pl.col("execution_date") <= self.today()))
+             .group_by("security_id").agg(
+                 pl.when(ok.fill_null(False).all()).then((pl.col("split_from") / pl.col("split_to")).product())
+                 .alias("split_factor"), pl.lit(True).alias("__split")))
+        m = m.join(f, on="security_id", how="left").with_columns(
+            pl.when(pl.col("__split").is_null()).then(1.0).otherwise(pl.col("split_factor")).alias("split_factor"))
+        return m.with_columns(pl.col("price") * pl.col("split_factor")).drop("__split")
 
     def holdings(self) -> pl.DataFrame:
         """Managed positions as weights of capital (security_id, weight): the current book for
         borg_queen.Optimizer.solve(w0=...)."""
         with self.session() as b:
             a, pos = b.account(), b.positions()
+            self._recognize(pos, set(), self.today(), b)
         cap = self.s.capital or a["net_liquidation"]
         managed, _ = self._classify(pos, set())
         if managed.is_empty():
@@ -151,6 +185,7 @@ class Conduit:
         tids = set(targets["security_id"].to_list())
         with self.session() as b:
             acct, a, pos = b.account_id(), b.account(), b.positions()
+            self._recognize(pos, tids, on, b)
             contracts = self.book.resolve(sorted(tids), on, b, refresh=refresh_contracts)
             managed, unmanaged = self._classify(pos, tids)
             extra = sorted(set(managed["security_id"].to_list()) - tids)
@@ -178,6 +213,14 @@ class Conduit:
         if mkt.height and prior.height and mkt["price_date"].max() < prior["date"].max():
             warnings.append(f"newest price is from {mkt['price_date'].max()}, before the last session "
                             f"{prior['date'].max()} ahead of {on}: is the market data up to date?")
+        tickers = dict(contracts.select("security_id", "ticker").iter_rows())
+        for r in mkt.filter(pl.col("split_factor").is_null() | (pl.col("split_factor") != 1)).sort("security_id").iter_rows(named=True):
+            name = tickers.get(r["security_id"]) or r["security_id"]
+            if r["split_factor"] is None:
+                warnings.append(f"{name}: a split after the {r['price_date']} close has no usable ratio; no price")
+            else:
+                warnings.append(f"{name}: split after the {r['price_date']} close; {r['price'] / r['split_factor']:,.2f} "
+                                f"taken as {r['price']:,.2f}: check that the account shows post-split shares")
         if unmanaged.height:
             warnings.append(f"{unmanaged.height} position(s) not managed by this package are left alone")
         price_date = mkt["price_date"].max() if mkt.height else on
@@ -197,13 +240,17 @@ class Conduit:
         return OrderSheet.load(self.journal.sheets, sheet_id)
 
     # ------------------------------------------------------------------ submit
-    def _close(self, day: date) -> datetime | None:
-        """The session close of `day` in UTC (None: not a trading day)."""
+    def _session(self, day: date) -> tuple[datetime, datetime] | None:
+        """The session open and close of `day` in UTC (None: not a trading day)."""
         s = self.store.sessions(day, day)
         if s.is_empty():
             return None
-        close = s["market_close"][0]
-        return close.replace(tzinfo=UTC) if close.tzinfo is None else close
+        times = s["market_open"][0], s["market_close"][0]
+        return tuple(t.replace(tzinfo=UTC) if t.tzinfo is None else t for t in times)
+
+    def _close(self, day: date) -> datetime | None:
+        session = self._session(day)
+        return session[1] if session else None
 
     def cutoff(self, day: date) -> datetime | None:
         """Last time to send market-on-close orders on `day` (None: not a trading day)."""
@@ -219,14 +266,21 @@ class Conduit:
             raise ConduitError(f"sheet {sheet_id} is {sheet.status}" + (": " + "; ".join(sheet.issues) if sheet.issues else ""))
         if sheet_id in set(self.journal.submitted()["sheet_id"].to_list()):
             raise ConduitError(f"sheet {sheet_id} was already submitted")
+        if sheet_id in self.journal.started():
+            raise ConduitError(f"sheet {sheet_id} was cut off while being sent; its orders may already be at the broker "
+                               "(`conduit orders`): plan again")
         today = self.today()
         if sheet.created_at.astimezone(NY).date() != today:
             raise ConduitError("the sheet was planned on another day; plan again")
-        cut = self.cutoff(today)
-        if cut is None:
+        session = self._session(today)
+        if session is None:
             raise ConduitError(f"{today} is not a trading day")
-        if self.s.order_type == "MOC" and self.now() >= cut:
+        cut = self.cutoff(today)
+        if sheet.order_type == "MOC" and self.now() >= cut:
             raise ConduitError(f"too late for market-on-close orders today (cutoff {cut.astimezone(NY):%H:%M} ET)")
+        if sheet.order_type != "MOC" and not session[0] <= self.now() < session[1]:
+            raise ConduitError("market orders are sent during the session only "
+                               f"({session[0].astimezone(NY):%H:%M} to {session[1].astimezone(NY):%H:%M} ET)")
         send = sheet.to_send
         if send.is_empty():
             raise ConduitError("nothing to send")
@@ -252,11 +306,19 @@ class Conduit:
             # still shows that this sheet's orders (orderRef = sheet id) may be at the broker.
             self.journal.event("submitting", sheet_id=sheet_id, account=mask(acct), orders=len(reqs),
                                live=not is_paper(acct))
-            placed = b.place(reqs)
+            cut_off = None
+            try:
+                placed = b.place(reqs)
+            except PlacementError as exc:
+                placed, cut_off = exc.placed, exc
         self.journal.record_orders(placed, sheet_id, acct)
-        sheet.status = "submitted"
+        sheet.status = "partial" if cut_off else "submitted"
         sheet.save(self.journal.sheets)
-        self.journal.event("submit", sheet_id=sheet_id, account=mask(acct), orders=placed.height, live=not is_paper(acct))
+        self.journal.event("submit", sheet_id=sheet_id, account=mask(acct), orders=placed.height, live=not is_paper(acct),
+                           **({"cut_off": str(cut_off)} if cut_off else {}))
+        if cut_off:
+            raise ConduitError(f"cut off after {placed.height} of {len(reqs)} orders ({cut_off}); check `conduit orders "
+                               f"{sheet_id}`, then plan again") from cut_off
         return placed
 
     # ------------------------------------------------------------------ after

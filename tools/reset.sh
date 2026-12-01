@@ -12,7 +12,8 @@
 # Jobs: on macOS every ~/Library/LaunchAgents/com.collective-alpha.*.plist (the nightly run, the
 # stream, the old per-package schedules); on Linux every collective-* systemd user unit and the
 # crontab lines tools/bootstrap.sh adds. Stores: whatever `collective roots` resolves (each
-# package's own settings, collective.toml, *_DATA_ROOT), so a moved root is found too.
+# package's own settings, collective.toml, *_DATA_ROOT), so a moved root is found too. Refuses
+# when a store to delete holds the kept journal or archive.
 #
 # Never touched: ~/.massive.env, collective.toml, this repository and its .venv.
 # Rebuild with tools/bootstrap.sh. Works with macOS's bash 3.2 and on Linux / WSL2.
@@ -26,7 +27,7 @@ ROOTS_ENV="$HOME/.config/collective-alpha/roots.env"
 TOOLS="subspace|cortical|sensor|vinculum|nanoprobe|queen|conduit|adapt|collective"
 
 YES=0 DRY=0 JOURNAL=0 ARCHIVE=0 FORCE=0
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
     case "$1" in
         -y|--yes) YES=1 ;;
@@ -140,8 +141,10 @@ head_ "Data stores"
 roots=$("$UV" run --project "$REPO" --quiet collective roots --tsv) || die "\`collective roots\` failed"
 
 targets=""
+kept=""    # roots that stay: "name<TAB>path" lines
 total=0
-while IFS="$(printf '\t')" read -r name kind _env path; do
+TAB="$(printf '\t')"
+while IFS="$TAB" read -r name kind _env path; do
     [ -n "$name" ] || continue
     case "$path" in
         ""|/|"$HOME"|"$HOME/"|"$REPO"|"$REPO"/*) die "refusing to delete $name root '$path'" ;;
@@ -155,19 +158,41 @@ while IFS="$(printf '\t')" read -r name kind _env path; do
     size=$(du -sh "$path" 2>/dev/null | cut -f1)
     if [ "$kind" = journal ] && [ "$JOURNAL" = 0 ]; then
         printf '  %-11s %-8s %s  (kept: trading journal; --include-journal deletes it)\n' "$name" "$size" "$path"
+        kept="$kept$name$TAB$path
+"
         continue
     fi
     if [ "$kind" = archive ] && [ "$ARCHIVE" = 0 ]; then
         printf '  %-11s %-8s %s  (kept: cost archive, cannot be re-downloaded on a smaller plan; --include-archive deletes it)\n' "$name" "$size" "$path"
+        kept="$kept$name$TAB$path
+"
         continue
     fi
     kb=$(du -sk "$path" 2>/dev/null | cut -f1)
     total=$((total + ${kb:-0}))
     printf '  %-11s %-8s %s\n' "$name" "$size" "$path"
-    targets="$targets$path
+    targets="$targets$name$TAB$path
 "
 done <<EOF
 $roots
+EOF
+
+# A root that holds a kept one (directly or through a symlink) would take it along.
+while IFS="$TAB" read -r kept_name kept_path; do
+    [ -n "$kept_name" ] || continue
+    dir=$(cd "$kept_path" && pwd -P) || die "cannot read the $kept_name root '$kept_path'"
+    while :; do
+        while IFS="$TAB" read -r name path; do
+            [ -n "$name" ] && [ "$path" -ef "$dir" ] || continue
+            die "refusing to delete $name root '$path': it holds the $kept_name root '$kept_path', which is kept"
+        done <<EOF
+$targets
+EOF
+        [ "$dir" = / ] && break
+        dir=$(dirname "$dir")
+    done
+done <<EOF
+$kept
 EOF
 
 [ -f "$ROOTS_ENV" ] && say "  (and $ROOTS_ENV, written by tools/bootstrap.sh)"
@@ -194,7 +219,7 @@ fi
 
 head_ "Deleting"
 parents=""
-while IFS= read -r path; do
+while IFS="$TAB" read -r _name path; do
     [ -n "$path" ] || continue
     say "  $path"
     rm -rf "$path" || warn "could not delete all of $path"

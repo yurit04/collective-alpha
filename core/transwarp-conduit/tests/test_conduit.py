@@ -34,6 +34,13 @@ SECURITIES = [  # security_id, ticker, name, MIC, IB con_id, IB name, price, adv
 
 
 class FakeStore:
+    splits: list[tuple] = []                                  # security_id, execution_date, split_from, split_to
+
+    def security_actions(self, kind="splits", security_ids=None):
+        return pl.DataFrame(self.splits, orient="row",
+                            schema={"security_id": pl.String, "execution_date": pl.Date,
+                                    "split_from": pl.Float64, "split_to": pl.Float64})
+
     def security_master(self, tickers=None):
         return pl.DataFrame({"ticker": [s[1] for s in SECURITIES], "valid_from": [date(2010, 1, 1)] * len(SECURITIES),
                              "valid_to": [None] * len(SECURITIES), "security_id": [s[0] for s in SECURITIES],
@@ -267,6 +274,46 @@ def test_no_close_before_it_happens(tmp_path):
     assert weekend.closed_through() == date(2026, 11, 6)
 
 
+# ---------------------------------------------------------------------------- splits after the price date
+def _with_splits(tmp_path, splits, b, clock=MORNING) -> Conduit:
+    c = conduit(tmp_path, b, clock=clock)
+    c._store.splits = splits
+    return c
+
+
+@pytest.mark.parametrize(("split_from", "split_to", "held"), [(1, 2, 200.0), (1, 10, 1000.0), (10, 1, 10.0)])
+def test_split_on_the_trade_date_prices_the_shares_the_broker_shows(tmp_path, split_from, split_to, held):
+    """Priced at yesterday's close of 200, split today: the broker already holds post-split
+    shares, so a position at its target weight needs no trade."""
+    b = sim(holdings={265598: held}, marks={265598: 20_000 / held}, cash=980_000.0)
+    c = _with_splits(tmp_path, [("BBG_AAPL", DAY, split_from, split_to)], b)
+    sheet = c.plan(targets(AAPL=0.02))
+    r = sheet.orders.row(0, named=True)
+    assert (r["price"], r["current_shares"], r["target_shares"], r["status"]) == (20_000 / held, held, held, "none")
+    assert any("AAPL" in w and "split" in w for w in sheet.warnings)
+    c.book.resolve(["BBG_AAPL"], DAY, b)
+    assert c.market(["BBG_AAPL"], DAY)["price"][0] == 20_000 / held             # holdings() uses it too
+
+
+def test_only_splits_between_the_price_and_the_trade_count(tmp_path):
+    """Splits up to the price date are in the close already, and a later one has not happened."""
+    splits = [("BBG_AAPL", DAY - timedelta(days=1), 1, 2), ("BBG_AAPL", DAY + timedelta(days=1), 1, 3),
+              ("BBG_MSFT", DAY, 1, 4)]
+    c = _with_splits(tmp_path, splits, sim())
+    for on in (None, DAY + timedelta(days=2)):                 # planned ahead: sent today, so today decides
+        sheet = c.plan(targets(AAPL=0.02), on=on)
+        assert sheet.orders["price"].to_list() == [200.0] and not any("split" in w for w in sheet.warnings)
+
+
+def test_split_without_a_usable_ratio_blocks_the_name(tmp_path):
+    for k, bad in enumerate([(None, 2.0), (1.0, 0.0)]):
+        c = _with_splits(tmp_path / str(k), [("BBG_AAPL", DAY, *bad)], sim())
+        sheet = c.plan(targets(AAPL=0.02, MSFT=0.02))
+        assert sheet.status == "blocked" and any("AAPL" in i for i in sheet.issues)
+        assert any("AAPL" in w and "split" in w for w in sheet.warnings)
+        assert dict(zip(sheet.orders["ticker"], sheet.orders["status"])) == {"AAPL": "blocked: no price", "MSFT": "send"}
+
+
 # ---------------------------------------------------------------------------- workflow
 def test_plan_submit_fill_reconcile(tmp_path):
     b = sim()
@@ -332,6 +379,161 @@ def test_submit_refusals(tmp_path):
     with pytest.raises(ConduitError, match="another day"):
         tomorrow.submit(s.sheet_id)
     assert c.journal.submitted().is_empty()                          # nothing was sent
+
+
+def test_failed_contract_check_keeps_the_position_managed(tmp_path):
+    """IB stops answering for a held name: its trades are blocked until the check passes again,
+    and it is still known as ours (so it can be sold), never left as an unmanaged position."""
+    b = sim()
+    c = conduit(tmp_path, b)
+    c.submit(c.plan(targets(AAPL=0.02)).sheet_id)
+    b.fill(PRICES)
+    aapl = b.contracts.pop("AAPL")
+    failed = c.plan(targets(AAPL=0.02), refresh_contracts=True)
+    assert failed.unmanaged.is_empty() and failed.orders["contract_status"].to_list() == ["not_found"]
+    assert "not_found" in c.plan(targets(MSFT=0.02)).issues[0]          # asked again: not traded on the old check
+    b.contracts["AAPL"] = aapl
+    sell = c.plan(targets(MSFT=0.02))
+    assert dict(zip(sell.orders["ticker"], sell.orders["trade_shares"])) == {"AAPL": -100.0, "MSFT": 50.0}
+    assert sell.status == "planned" and sell.unmanaged.is_empty()
+
+
+def _held_aapl(tmp_path) -> tuple[SimBroker, Conduit]:
+    """100 AAPL bought through this package."""
+    b = sim()
+    c = conduit(tmp_path, b)
+    c.submit(c.plan(targets(AAPL=0.02)).sheet_id)
+    b.fill(PRICES)
+    return b, c
+
+
+def _new_contract(b: SimBroker, con_id: int = 888, name: str = "APPLE INC") -> None:
+    b.contracts["AAPL"] = [{"con_id": con_id, "primary_exchange": "NASDAQ", "long_name": name}]
+
+
+def test_position_under_a_new_contract_id_stays_managed(tmp_path):
+    """A reverse split (or any CUSIP change) gives the stock a new IB contract: the position is
+    the same security, so it is held, weighed and sold as before, under the new contract."""
+    b, c = _held_aapl(tmp_path)
+    _new_contract(b)
+    b.holdings = {888: 10.0}
+    c._store.splits = [("BBG_AAPL", DAY, 10, 1)]
+    b.marks, b.cash = {888: 2000.0}, 980_000.0
+    assert c.holdings().rows() == [("BBG_AAPL", pytest.approx(0.02))]
+    keep = c.plan(targets(AAPL=0.02), capital=1_000_000.0)
+    assert keep.unmanaged.is_empty() and keep.orders["status"].to_list() == ["none"]
+    sell = c.plan(targets(MSFT=0.02), capital=1_000_000.0).to_send.filter(pl.col("ticker") == "AAPL").row(0, named=True)
+    assert (sell["con_id"], sell["trade_shares"]) == (888, -10.0)
+
+
+def test_position_still_under_the_old_contract_id_is_blocked(tmp_path):
+    """IB already maps the stock to the new contract while the account shows the old one: an
+    order would open a second position, so the name is blocked, never sold short or doubled."""
+    b, c = _held_aapl(tmp_path)
+    _new_contract(b)
+    for t in (targets(AAPL=0.03), targets(MSFT=0.02)):
+        c.book.resolve(["BBG_AAPL"], DAY, b, refresh=True)
+        sheet = c.plan(t)
+        status = dict(zip(sheet.orders["ticker"], sheet.orders["status"]))
+        assert status["AAPL"] == "blocked: held under another contract" and sheet.unmanaged.is_empty()
+
+
+def test_another_company_under_the_old_symbol_is_not_ours(tmp_path):
+    b, c = _held_aapl(tmp_path)
+    _new_contract(b, 777, "APPLE HOSPITALITY REIT INC")
+    b.holdings = {777: 10.0}
+    sheet = c.plan(targets(MSFT=0.02))
+    assert sheet.unmanaged["con_id"].to_list() == [777] and sheet.orders["ticker"].to_list() == ["MSFT"]
+
+
+def test_cached_contract_is_checked_again_after_a_split(tmp_path):
+    from zoneinfo import ZoneInfo
+
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    store, b = FakeStore(), sim()
+    book = ContractBook(tmp_path, store)
+    store.splits = [("BBG_AAPL", today - timedelta(days=1), 10, 1), ("BBG_MSFT", today + timedelta(days=2), 10, 1)]
+    ids = ["BBG_AAPL", "BBG_MSFT"]
+    book.resolve(ids, today, b)
+    _new_contract(b)
+    assert book.resolve(ids, today, b)["con_id"].to_list() == [265598, 272093]      # no split since the check
+    store.splits = [("BBG_AAPL", today, 10, 1)]
+    assert book.resolve(ids, today, b)["con_id"].to_list() == [888, 272093]
+
+
+def test_time_checks_follow_the_sheets_order_type(tmp_path):
+    """The cutoff is for what the sheet sends, not for the setting at submit time, and market
+    orders go out during the session only."""
+    b = sim()
+    moc = conduit(tmp_path, b).plan(targets(AAPL=0.02))
+    late = conduit(tmp_path, b, clock=datetime(2026, 11, 4, 20, 58, tzinfo=UTC), order_type="MKT")     # 15:58 ET
+    with pytest.raises(ConduitError, match="too late"):
+        late.submit(moc.sheet_id)
+    for clock in (datetime(2026, 11, 4, 14, 29, tzinfo=UTC), datetime(2026, 11, 4, 21, 0, tzinfo=UTC)):
+        c = conduit(tmp_path, b, clock=clock, order_type="MKT")
+        with pytest.raises(ConduitError, match="session"):
+            c.submit(c.plan(targets(AAPL=0.02)).sheet_id)
+    mkt = late.plan(targets(AAPL=0.02))
+    moc_setting = conduit(tmp_path, b, clock=datetime(2026, 11, 4, 20, 58, tzinfo=UTC))
+    assert moc_setting.submit(mkt.sheet_id)["order_type"].to_list() == ["MKT"]
+
+
+def test_connection_lost_while_placing(tmp_path):
+    """The orders already at the broker are journaled, the sheet cannot be sent again, and their
+    positions are managed afterwards."""
+    from transwarp_conduit import PlacementError
+
+    class Drops(SimBroker):
+        def place(self, orders):
+            raise PlacementError("socket closed", super().place(orders[:1]))
+
+    b = Drops(contracts=sim().contracts)
+    c = conduit(tmp_path, b)
+    sheet = c.plan(targets(AAPL=0.02, MSFT=0.02))
+    with pytest.raises(ConduitError, match="1 of 2"):
+        c.submit(sheet.sheet_id)
+    assert c.journal.submitted()["con_id"].to_list() == b.orders()["con_id"].to_list()
+    assert c.sheet(sheet.sheet_id).status == "partial"
+    with pytest.raises(ConduitError, match="partial"):
+        c.submit(sheet.sheet_id)
+    b.fill(PRICES)
+    after = c.plan(targets(XOM=0.01))
+    assert after.unmanaged.is_empty() and after.orders.filter(pl.col("trade_shares") < 0).height == 1
+
+
+def test_crash_while_placing_leaves_positions_managed(tmp_path):
+    """Nothing was journaled after "submitting" (a crash, a kill): the sheet's names still count
+    as ours, and it is not sent a second time."""
+    class Crashes(SimBroker):
+        def place(self, orders):
+            super().place(orders)
+            raise RuntimeError("killed")
+
+    b = Crashes(contracts=sim().contracts)
+    c = conduit(tmp_path, b)
+    sheet = c.plan(targets(AAPL=0.02))
+    with pytest.raises(RuntimeError):
+        c.submit(sheet.sheet_id)
+    c.cancel(sheet.sheet_id)
+    with pytest.raises(ConduitError, match="may already be at the broker"):
+        c.submit(sheet.sheet_id)
+    b.holdings[265598] = 100.0
+    assert c.plan(targets(MSFT=0.01)).unmanaged.is_empty()
+
+
+def test_late_commission_is_filled_in(tmp_path):
+    j = Journal(tmp_path)
+    row = {"exec_id": "E1", "time": MORNING, "account": "DU1", "con_id": 1, "symbol": "X", "side": "BOT",
+           "shares": 1.0, "price": 1.0, "commission": None, "order_id": 1, "perm_id": 1, "order_ref": "s"}
+    schema = sim().executions().schema
+
+    def seen(**kw):
+        return pl.DataFrame([{**row, **kw}], schema=schema)
+
+    assert j.record_fills(seen()) == 1
+    assert j.record_fills(seen(commission=0.35)) == 0 and j.fills()["commission"].to_list() == [0.35]
+    assert j.record_fills(seen()) == 0 and j.fills()["commission"].to_list() == [0.35]      # never lost again
+    assert j.record_fills(pl.concat([seen(), seen(exec_id="E2")])) == 1 and j.fills().height == 2
 
 
 def test_live_account_needs_explicit_opt_in(tmp_path):
@@ -437,6 +639,27 @@ def test_ib_adapter_mapping():
         b.place([])
     with pytest.raises(ConduitError, match="read-only"):
         b.cancel_all()
+
+
+def test_ib_adapter_reports_the_orders_placed_before_a_drop():
+    from transwarp_conduit import OrderRequest, PlacementError
+
+    b = _fake_ib_broker(readonly=False)
+    trade = b.ib.reqAllOpenOrders()[0]
+    sent = []
+
+    def place_order(contract, order):
+        if sent:
+            raise ConnectionError("Not connected")
+        sent.append(contract.conId)
+        return trade
+
+    b.ib.placeOrder = place_order
+    req = OrderRequest(con_id=265598, symbol="AAPL", primary_exchange=None, action="BUY", quantity=100.0,
+                       order_type="MOC", order_ref="S1")
+    with pytest.raises(PlacementError) as err:
+        b.place([req, replace(req, con_id=272093)])
+    assert err.value.placed["con_id"].to_list() == [265598] and "Not connected" in str(err.value)
 
 
 @pytest.mark.live

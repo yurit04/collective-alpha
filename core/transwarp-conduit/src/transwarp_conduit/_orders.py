@@ -34,7 +34,7 @@ class OrderSheet:
     unmanaged: pl.DataFrame
     issues: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
-    status: str = "planned"            # planned / blocked / submitted
+    status: str = "planned"            # planned / blocked / submitted / partial (cut off while sending)
 
     @property
     def to_send(self) -> pl.DataFrame:
@@ -95,7 +95,8 @@ def make_orders(targets: pl.DataFrame, held: pl.DataFrame, contracts: pl.DataFra
 
     t = targets.group_by("security_id").agg(pl.col("weight").sum().alias("target_weight"))
     h = held.group_by("security_id").agg(pl.col("shares").sum().alias("current_shares"),
-                                         pl.col("con_id").first().alias("held_con_id"))
+                                         pl.col("con_id").first().alias("held_con_id"),
+                                         pl.col("con_id").n_unique().alias("__contracts"))
     o = (t.join(h, on="security_id", how="full", coalesce=True)
          .join(contracts.select("security_id", "ticker", "ib_symbol", "con_id", "ib_exchange",
                                 pl.col("status").alias("contract_status"), pl.col("note").alias("contract_note")),
@@ -128,6 +129,9 @@ def make_orders(targets: pl.DataFrame, held: pl.DataFrame, contracts: pl.DataFra
               .when(trade == 0).then(pl.lit(NONE))
               .when(~pl.col("contract_status").is_in(["ok", "override"]).fill_null(False))
               .then(pl.lit("blocked: contract ") + pl.col("contract_status").fill_null("missing"))
+              # An order in the new contract would not touch the shares held under the old one.
+              .when((pl.col("held_con_id") != pl.col("con_id")) | (pl.col("__contracts") > 1))
+              .then(pl.lit("blocked: held under another contract"))
               .when(~closing & ((tv < L.min_trade_usd) | (tv < L.min_trade_weight * capital))).then(pl.lit(SMALL))
               .when(tv > L.max_order_usd).then(pl.lit("blocked: order size"))
               .when(pl.col("adv").is_not_null() & (tv > L.max_participation * pl.col("adv")))

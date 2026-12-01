@@ -9,11 +9,13 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import polars as pl
 
 from ._broker import Broker
 
+NY = ZoneInfo("America/New_York")
 # Massive primary exchange (MIC) -> IB primaryExchange
 MIC_TO_IB = {"XNAS": "NASDAQ", "XNYS": "NYSE", "ARCX": "ARCA", "XASE": "AMEX", "BATS": "BATS",
              "XCBO": "CBOE", "XCHI": "CHX"}
@@ -105,9 +107,15 @@ class ContractBook:
 
     def resolve(self, ids: list[str], on: date, broker: Broker, refresh: bool = False) -> pl.DataFrame:
         """One row per id (SCHEMA). status: ok, override, not_found, ambiguous, name_mismatch,
-        no_ticker. Only ok and override may be traded."""
+        no_ticker. Only ok and override may be traded. A cached contract is checked again after
+        max_age_days, and once a split happened on or after the day it was checked (IB can give
+        the stock a new contract)."""
         ids = sorted(set(ids))
         now = datetime.now(UTC)
+        last = max(on, now.astimezone(NY).date())
+        split = dict(self.store.security_actions("splits")
+                     .filter(pl.col("security_id").is_in(ids) & (pl.col("execution_date") <= last))
+                     .group_by("security_id").agg(pl.col("execution_date").max()).iter_rows())
         ident = {r["security_id"]: r for r in self.identities(ids, on).iter_rows(named=True)}
         cache = {r["security_id"]: r for r in self.cached().iter_rows(named=True)}
         pins = {r["security_id"]: r for r in self.overrides().iter_rows(named=True)}
@@ -129,7 +137,8 @@ class ContractBook:
                 continue
             c = cache.get(sid)
             if (not refresh and c and c["ticker"] == ticker and c["status"] == "ok"
-                    and c["checked_at"] and now - c["checked_at"] < self.max_age):
+                    and c["checked_at"] and now - c["checked_at"] < self.max_age
+                    and not (sid in split and split[sid] >= c["checked_at"].astimezone(NY).date())):
                 out.append(c)
                 continue
             out.append(self._check(sid, ticker, idr["name"], idr["primary_exchange"], idr["composite_figi"],
@@ -172,12 +181,20 @@ class ContractBook:
         return {**row, "status": "ok", "note": "; ".join(notes) or None}
 
     def _save(self, rows: pl.DataFrame) -> None:
+        """Cache checked rows. A failed check does not replace a contract that passed before (IB
+        may only have failed to answer): the old row stays, so a position in it is still known
+        as this security, but without its check time, so it is checked again before any trade."""
         if rows.is_empty():
             return
         self.root.mkdir(parents=True, exist_ok=True)
-        old = self.cached().filter(~pl.col("security_id").is_in(rows["security_id"].to_list()))
+        cached = self.cached()
+        failed = rows.filter(pl.col("status") != "ok")["security_id"].to_list()
+        kept = (cached.filter(pl.col("security_id").is_in(failed) & (pl.col("status") == "ok"))
+                .with_columns(pl.lit(None, SCHEMA["checked_at"]).alias("checked_at")))
+        rows = pl.concat([kept, rows.select(list(SCHEMA)).filter(~pl.col("security_id").is_in(kept["security_id"].to_list()))])
+        old = cached.filter(~pl.col("security_id").is_in(rows["security_id"].to_list()))
         tmp = self.path.with_suffix(".tmp")
-        pl.concat([old, rows.select(list(SCHEMA))]).sort("security_id").write_parquet(tmp)
+        pl.concat([old, rows]).sort("security_id").write_parquet(tmp)
         tmp.replace(self.path)
 
     def by_con_id(self) -> dict[int, str]:

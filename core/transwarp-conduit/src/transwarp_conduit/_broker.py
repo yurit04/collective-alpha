@@ -10,6 +10,8 @@ from typing import Protocol, runtime_checkable
 
 import polars as pl
 
+from ._config import ConduitError
+
 POSITIONS = {"con_id": pl.Int64, "symbol": pl.String, "shares": pl.Float64, "avg_cost": pl.Float64}
 CONTRACTS = {"con_id": pl.Int64, "symbol": pl.String, "sec_type": pl.String, "currency": pl.String,
              "primary_exchange": pl.String, "long_name": pl.String, "stock_type": pl.String}
@@ -23,6 +25,15 @@ FILLS = {"exec_id": pl.String, "time": pl.Datetime("us", "UTC"), "account": pl.S
 
 def empty(schema: dict) -> pl.DataFrame:
     return pl.DataFrame(schema=schema)
+
+
+class PlacementError(ConduitError):
+    """Placing stopped part way (a lost connection). `placed` (ORDERS): the orders handed to the
+    broker before it; the one that failed may have reached it too."""
+
+    def __init__(self, message: str, placed: pl.DataFrame):
+        super().__init__(message)
+        self.placed = placed
 
 
 @dataclass(frozen=True)
@@ -47,7 +58,7 @@ class Broker(Protocol):
     def contract_details(self, symbol: str) -> pl.DataFrame: ...   # CONTRACTS: US stock matches for a symbol
     def contract_by_figi(self, figi: str) -> pl.DataFrame: ...     # CONTRACTS: matches for a FIGI (may be empty)
     def shortable(self, con_ids: list[int]) -> dict[int, float | None]: ...   # shares available to short
-    def place(self, orders: list[OrderRequest]) -> pl.DataFrame: ...          # ORDERS
+    def place(self, orders: list[OrderRequest]) -> pl.DataFrame: ...          # ORDERS; PlacementError if cut off
     def orders(self) -> pl.DataFrame: ...                # ORDERS: open and today's completed
     def executions(self) -> pl.DataFrame: ...            # FILLS: today's (IB keeps about a day)
     def cancel(self, order_ids: list[int]) -> int: ...   # open orders by id; returns how many

@@ -50,13 +50,35 @@ class Journal:
         return pl.read_parquet(self.fills_path) if self.fills_path.exists() else pl.DataFrame(schema=FILLS)
 
     def record_fills(self, fills: pl.DataFrame) -> int:
-        """Add executions not seen before (by exec_id). Returns how many were new."""
-        old = self.fills()
-        new = fills.cast(FILLS).filter(~pl.col("exec_id").is_in(old["exec_id"].to_list()))
-        if new.height:
-            self._write(pl.concat([old, new.select(list(FILLS))]).sort("time"), self.fills_path)
+        """Add executions not seen before (by exec_id), and the commission of those first seen
+        without one (IB reports it after the execution). Returns how many were new."""
+        old, fills = self.fills(), fills.select(list(FILLS)).cast(FILLS)
+        new = fills.filter(~pl.col("exec_id").is_in(old["exec_id"].to_list()))
+        late = fills.filter(pl.col("commission").is_not_null()).unique("exec_id", keep="last")
+        known = old.join(late.select("exec_id", pl.col("commission").alias("__late")), on="exec_id", how="left",
+                         maintain_order="left")
+        known = known.with_columns(pl.coalesce("commission", "__late").alias("commission")).drop("__late")
+        if new.height or not known.equals(old):
+            self._write(pl.concat([known, new]).sort("time"), self.fills_path)
         return new.height
 
+    def started(self) -> set[str]:
+        """Sheets whose orders began to be sent (journaled before the first one goes out)."""
+        return {e["sheet_id"] for e in self.events() if e["event"] == "submitting"}
+
     def traded_con_ids(self) -> set[int]:
-        """Contracts this package has ever ordered: their positions are managed."""
+        """Contracts of journaled orders."""
         return set(self.submitted()["con_id"].drop_nulls().to_list())
+
+    def traded_contracts(self) -> dict[int, str]:
+        """con_id -> security_id of everything this package has ordered, from the sheets that
+        began to be sent: a crash or a lost connection can leave orders at the broker that were
+        never journaled."""
+        out: dict[int, str] = {}
+        for sheet_id in sorted(self.started()):
+            path = self.sheets / sheet_id / "orders.parquet"
+            if path.exists():
+                o = pl.read_parquet(path, columns=["con_id", "security_id", "status"])
+                out.update(o.filter((pl.col("status") == "send") & pl.col("con_id").is_not_null())
+                           .select("con_id", "security_id").iter_rows())
+        return out

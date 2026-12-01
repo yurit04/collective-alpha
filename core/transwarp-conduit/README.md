@@ -79,11 +79,18 @@ c.submit(sheet.sheet_id)                           # paper; on the execution day
   MERCADOLIBRE, Charter Comm = CHARTER COMMUNICATIONS; First Solar is not First Horizon, Apple
   is not Apple Hospitality REIT) and, where known, the same primary exchange. Otherwise the
   name is `not_found`, `ambiguous` or `name_mismatch` and cannot be traded. Checked matches
-  are cached for 30 days in `contracts.parquet`. Pin a contract by hand in
+  are cached for 30 days in `contracts.parquet`; a later check that fails blocks trades in the
+  name until one passes, but the position stays known as that security. A split since the last
+  check forces a new one, and a position under a contract not seen before whose symbol is one
+  this package has traded is looked up too: a reverse split can give the stock a new IB contract.
+  While the account still shows the old contract, the name is blocked (`held under another
+  contract`). Pin a contract by hand in
   `contract_overrides.csv` (`security_id,con_id,note`) under the data root.
 - **Order sheet.** Capital = the `capital` setting, else net liquidation. Target shares =
   weight × capital ÷ last close (from unimatrix-zero's return panel, as in the backtest; during
-  the session that is the previous day's close, even if the data already holds today's),
+  the session that is the previous day's close, even if the data already holds today's; a split
+  after that close and up to today is applied to it, with a warning, because the account already
+  shows post-split shares; a split without a usable ratio blocks the name),
   rounded to whole shares (IB's API has no fractional shares). Trades below `min_trade_usd` or
   `min_trade_weight` are skipped, except closing a position. A position this package has
   ordered before and that is no longer a target is sold; any other position is **unmanaged**
@@ -95,15 +102,18 @@ c.submit(sheet.sheet_id)                           # paper; on the execution day
   `max_weight`, `max_gross`, `max_net`, `max_turnover`. Any failure makes the sheet `blocked`
   (or `--drop-blocked` drops those orders with a warning).
 - **Submit** refuses unless the sheet is `planned`, made today and not yet sent; today is a
-  trading day and it is before the close minus `cutoff_minutes` (15; MOC orders must reach the
-  exchanges by 15:50 ET, 12:50 on half days); the connected account is the sheet's; the
+  trading day and, for the order type on the sheet, it is before the close minus
+  `cutoff_minutes` (MOC: 15; they must reach the exchanges by 15:50 ET, 12:50 on half days) or
+  within the session (MKT); the connected account is the sheet's; the
   account's positions have not changed since planning; no earlier sheet's orders are still
   open; and the account is a paper account (`DU…`), unless `--live` **and** `live = true`
-  **and** `account` = this live account. Orders carry the sheet id as `orderRef`.
+  **and** `account` = this live account. Orders carry the sheet id as `orderRef`. If the
+  connection drops while sending, the orders already placed are journaled, the sheet becomes
+  `partial` and is never sent again: check `conduit orders`, then plan again.
 - **Connections** are read-only (IB enforces it) except for submit and cancel.
 - **Journal** (data root, append-only): `sheets/<id>/` (orders, unmanaged positions, sheet.json),
-  `orders.parquet` (every order sent), `fills.parquet` (executions with commissions, by
-  exec id), `events.jsonl`. IB reports executions for about a day: run `conduit fills` or
+  `orders.parquet` (every order sent), `fills.parquet` (executions by exec id, with
+  commissions, also when IB reports them later), `events.jsonl`. IB reports executions for about a day: run `conduit fills` or
   `reconcile` the same evening.
 
 ## Limits

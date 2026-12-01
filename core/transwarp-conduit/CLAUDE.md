@@ -11,6 +11,7 @@ User docs: README.md in this folder. Design: docs/decisions/0010-transwarp-condu
 | `Conduit(settings=None, broker=None, store=None, engine=None, costs=None, clock=None)` | the workflow; see below |
 | `load_settings(config_file=None, **overrides)`, `ConduitSettings`, `Limits` | `[transwarp_conduit]` (+ `.limits`) in collective.toml, `TRANSWARP_*` env |
 | `Broker` (Protocol), `OrderRequest`, `SimBroker` | broker interface (`contract_by_figi`, `contract_details`, `shortable`, `place`, ...); in-memory broker for tests and rehearsals (`.figis`, `.fill(prices)`) |
+| `PlacementError` | raised by `Broker.place` when cut off part way; `.placed` holds the orders already sent |
 | `OrderSheet` | `.orders`, `.to_send`, `.unmanaged`, `.issues`, `.warnings`, `.status`, `.summary()`, `.save/.load` |
 | `make_orders(targets, held, contracts, market, capital, limits, costs, shortable, drop_blocked)` | pure order rules -> (orders, issues, warnings) |
 | `ContractBook(root, store, max_age_days)` | `.resolve(ids, on, broker, refresh)`, `.by_con_id()`, `.overrides()` |
@@ -19,7 +20,7 @@ User docs: README.md in this folder. Design: docs/decisions/0010-transwarp-condu
 
 `Conduit` methods: `status()`, `holdings()` (managed positions as weights, for Optimizer w0),
 `closed_through()` (the newest day whose close has happened), `market(ids, on)` (prices on or
-before `on`, capped at `closed_through()`), `plan(targets, on, capital, refresh_contracts, drop_blocked, check_borrow)` ->
+before `on`, capped at `closed_through()`, in today's shares: splits since then applied), `plan(targets, on, capital, refresh_contracts, drop_blocked, check_borrow)` ->
 OrderSheet (saved, nothing sent), `sheet(id)`, `cutoff(day)`, `submit(id, live=False)`,
 `orders(id)`, `sync_fills()`, `reconcile(id)`, `cancel(id)`, `cancel_all()`, `session(write)`.
 
@@ -40,10 +41,18 @@ cli.py         `conduit`
 
 Invariants (safety first; never weaken without the user's say-so):
 - Nothing is sent outside `Conduit.submit`, and submit sends nothing unless every check passes
-  (planned, same day, before the MOC cutoff, same account, unchanged positions, no open orders
+  (planned, same day, never begun before, before the MOC cutoff or within the session for MKT
+  (the sheet's order type, not the setting), same account, unchanged positions, no open orders
   from earlier sheets, paper unless live=True + settings.live + settings.account match).
 - Prices never come from a close that has not happened at `now()` (`market` caps `on` at
   `closed_through()`), whatever `on` or the clock says.
+- Prices are in the shares the broker shows today: `market` applies splits after the price date
+  up to today, and a name with an unusable ratio has no price (blocked).
+- A contract check that fails never replaces one that passed (the position would become unknown
+  and unmanaged); it only forces a new check before any trade.
+- Every order of a sheet that began to be sent ("submitting" event) counts as ordered. Managed is
+  by security, not only by contract id (`_recognize` looks up contracts not seen before).
+- Never trade a name held under another contract than the one to be ordered (blocked).
 - Reads open read-only IB connections; only submit/cancel/cancel_all open writable ones.
 - Never trade a name whose contract status is not ok/override; never sell a position this
   package did not order (unmanaged positions are only reported).
