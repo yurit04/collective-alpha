@@ -449,8 +449,9 @@ class Vinculum:
 
         Columns: settlement_date, published_date, security_id, ticker (Massive's that day),
         symbol (FINRA's), market, type, cik, is_primary, short_interest (shares),
-        change_pct, avg_daily_volume, days_to_cover (FINRA's), close (raw, on the settlement
-        date), short_value (= short_interest x close), si_pct_market_cap (short_value / issuer
+        change_pct, avg_daily_volume, days_to_cover (FINRA's; change_pct is not split adjusted),
+        close (raw) and split_factor on the settlement date (short_interest / split_factor is in
+        today's shares), short_value (= short_interest x close), si_pct_market_cap (short_value / issuer
         market cap: shares short / shares outstanding for single-class companies),
         si_pct_float (short_value / issuer float market cap).
         """

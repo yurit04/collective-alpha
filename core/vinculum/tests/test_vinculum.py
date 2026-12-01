@@ -377,6 +377,7 @@ def test_short_interest_per_security(v):
     a = si.filter(pl.col("ticker") == "ALPH").sort("settlement_date")
     # Before the 2:1 split: 10M short x $50 of a $5B company; after: 20M x $25.
     assert a["si_pct_market_cap"].to_list() == pytest.approx([0.1, 0.1])
+    assert (a["short_interest"] / a["split_factor"]).to_list() == pytest.approx([20e6, 20e6])
     assert a["si_pct_float"][0] is None and a["si_pct_float"][1] == pytest.approx(0.1 / 0.8)   # float from 11-06
     o = si.filter(pl.col("ticker") == "OMGB").row(0, named=True)
     assert o["si_pct_market_cap"] == pytest.approx(150e6 * 2.0 / 3e9)     # class B shares, whole company

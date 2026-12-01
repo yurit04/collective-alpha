@@ -42,7 +42,7 @@ massive-subspace-stream's `ticker_list`: None is everything, an empty list nothi
 - `short_interest(tickers, start, end, by=..., date_by="published"|"settlement")`: FINRA short
   interest per equity security: settlement_date, published_date, security_id, ticker, symbol,
   market, type, cik, is_primary, short_interest, change_pct, avg_daily_volume, days_to_cover,
-  close, short_value, si_pct_market_cap, si_pct_float
+  close, split_factor (short_interest / it = today's shares), short_value, si_pct_market_cap, si_pct_float
 - `short_volume(tickers, start, end, by=...)`: date, security_id, ticker, symbol, type, cik,
   short_volume, short_exempt_volume, off_exchange_volume, volume (all venues), short_ratio,
   off_exchange_share, source

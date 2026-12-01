@@ -82,7 +82,7 @@ class FakeVinculum:
 
     def short_interest(self, start=None, end=None):
         return pl.DataFrame({"security_id": ["B"], "settlement_date": [D(2023, 12, 15)],
-                             "published_date": [D(2023, 12, 27)], "short_interest": [1],
+                             "published_date": [D(2023, 12, 27)], "short_interest": [1], "split_factor": [1.0],
                              "si_pct_float": [0.5], "si_pct_market_cap": [0.4], "days_to_cover": [1.0]})
 
 

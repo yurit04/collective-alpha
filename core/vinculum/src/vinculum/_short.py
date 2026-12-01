@@ -46,8 +46,8 @@ def short_interest(finra, store, panel: pl.LazyFrame, start: date | None, end: d
     lo, hi = df["settlement_date"].min(), df["settlement_date"].max()
     p = (panel.filter(pl.col("date").is_between(lo - timedelta(days=10), hi)
                       & pl.col("security_id").is_in(df["security_id"].unique().implode()))
-         .select("date", "security_id", "type", "cik", "close", "issuer_market_cap", "issuer_float_market_cap",
-                 "is_primary")
+         .select("date", "security_id", "type", "cik", "close", "split_factor", "issuer_market_cap",
+                 "issuer_float_market_cap", "is_primary")
          .collect().sort("date"))
     out = (df.sort("settlement_date")
            .join_asof(p, left_on="settlement_date", right_on="date", by="security_id", strategy="backward",
@@ -62,7 +62,7 @@ def short_interest(finra, store, panel: pl.LazyFrame, start: date | None, end: d
 
 SI_COLUMNS = ["settlement_date", "published_date", "security_id", "ticker", "symbol", "market", "type", "cik",
               "is_primary", "short_interest", "change_pct", "avg_daily_volume", "days_to_cover", "close",
-              "short_value", "si_pct_market_cap", "si_pct_float"]
+              "split_factor", "short_value", "si_pct_market_cap", "si_pct_float"]
 
 
 def _empty_si() -> pl.DataFrame:

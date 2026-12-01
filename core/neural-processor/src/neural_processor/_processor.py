@@ -71,9 +71,10 @@ def add_lags(df: pl.DataFrame, cols: list[str], freq: str, links: pl.DataFrame |
 
 def short_signals(si: pl.DataFrame, keys: pl.DataFrame) -> pl.DataFrame:
     """Latest published FINRA report on or before each key's date (within SHORT_TOLERANCE):
-    si_pct_float, si_pct_market_cap, days_to_cover, si_change (vs the security's previous report)."""
+    si_pct_float, si_pct_market_cap, days_to_cover, si_change (vs the security's previous report, in the same share units)."""
+    shares = pl.col("short_interest") / pl.col("split_factor")
     s = (si.sort("security_id", "settlement_date")
-         .with_columns((pl.col("short_interest") / pl.col("short_interest").shift(1).over("security_id") - 1)
+         .with_columns((shares / shares.shift(1).over("security_id") - 1)
                        .alias("si_change"))
          .select("security_id", "published_date", "si_pct_float", "si_pct_market_cap", "days_to_cover", "si_change")
          .sort("published_date"))

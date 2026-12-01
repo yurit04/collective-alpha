@@ -204,12 +204,15 @@ def test_price_series_continue_across_a_handoff():
 # ---------------------------------------------------------------- short interest
 def test_short_signals_use_the_published_date():
     si = pl.DataFrame({"security_id": ["S", "S"], "settlement_date": [D(2024, 1, 12), D(2024, 1, 31)],
-                       "published_date": [D(2024, 1, 24), D(2024, 2, 8)], "short_interest": [100, 150],
+                       "published_date": [D(2024, 1, 24), D(2024, 2, 8)], "short_interest": [100, 150], "split_factor": [1.0, 1.0],
                        "si_pct_float": [0.1, 0.15], "si_pct_market_cap": [0.08, 0.12], "days_to_cover": [2.0, 3.0]})
     keys = pl.DataFrame({"security_id": ["S"] * 4, "date": [D(2024, 1, 23), D(2024, 1, 31), D(2024, 2, 8), D(2024, 4, 1)]})
     out = short_signals(si, keys).sort("date")
     assert out["si_pct_float"].to_list() == [None, 0.1, 0.15, None]   # not before publication; stale after 35 days
     assert out["si_change"].to_list()[2] == pytest.approx(0.5)
+    # The same with a 10:1 split between the reports: 100 old shares are 1,000 new ones.
+    split = si.with_columns(pl.Series("short_interest", [100, 1500]), pl.Series("split_factor", [0.1, 1.0]))
+    assert short_signals(split, keys).sort("date")["si_change"].to_list()[2] == pytest.approx(0.5)
 
 
 # ---------------------------------------------------------------- transforms
@@ -271,7 +274,7 @@ class FakeVinculum:
 
     def short_interest(self, start=None, end=None):
         return pl.DataFrame({"security_id": ["A"], "settlement_date": [D(2024, 12, 13)],
-                             "published_date": [D(2024, 12, 24)], "short_interest": [5],
+                             "published_date": [D(2024, 12, 24)], "short_interest": [5], "split_factor": [1.0],
                              "si_pct_float": [0.02], "si_pct_market_cap": [0.02], "days_to_cover": [1.0]})
 
     def successors(self):

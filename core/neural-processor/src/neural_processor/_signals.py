@@ -167,7 +167,7 @@ _DEFS: list[Signal] = [
     Signal("si_pct_float", "short", "short interest / float-adjusted market cap", -1, "short"),
     Signal("si_pct_market_cap", "short", "short interest x close / issuer market cap", -1, "short"),
     Signal("days_to_cover", "short", "short interest / average daily volume (FINRA)", -1, "short"),
-    Signal("si_change", "short", "change in short interest since the previous report", -1, "short"),
+    Signal("si_change", "short", "change in short interest since the previous report (same share units)", -1, "short"),
 ]
 
 SIGNALS: dict[str, Signal] = {s.name: s for s in _DEFS}
