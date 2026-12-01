@@ -314,3 +314,11 @@ def test_processor_panel():
                                         D(2024, 5, 28): "A"}                 # ranked on the previous month end
     z = p.panel(["roa", "size"], start=D(2024, 1, 1), end=D(2024, 1, 31), transform="zscore")
     assert z["roa"].to_list() == pytest.approx([1 / math.sqrt(2), -1 / math.sqrt(2)])
+
+
+def test_an_empty_panel_has_the_columns_and_types_of_a_full_one():
+    p = Processor(vinculum=FakeVinculum(), store=FakeStore(), edgar=FakeEdgar())
+    for kw in ({}, {"top": 1}):
+        full = p.panel(["roa", "size"], start=D(2024, 1, 1), end=D(2024, 12, 31), **kw)
+        none = p.panel(["roa", "size"], start=D(2090, 1, 1), end=D(2090, 12, 31), **kw)
+        assert none.height == 0 and none.schema == full.schema

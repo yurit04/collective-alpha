@@ -121,7 +121,7 @@ class FakeStore:
         rows = [(t, DAYS[0], None, sid) for sid, t, *_ in SECURITIES] + [("OLDA", D(2015, 1, 1), D(2019, 12, 31), "S1")]
         df = pl.DataFrame(rows, schema={"ticker": pl.String, "valid_from": pl.Date, "valid_to": pl.Date,
                                         "security_id": pl.String}, orient="row")
-        return df.filter(pl.col("ticker").is_in(list(tickers))) if tickers else df
+        return df.filter(pl.col("ticker").is_in(list(tickers))) if tickers is not None else df
 
 
 def count(cik, end, shares, filed, tag="dei:EntityCommonStockSharesOutstanding"):
@@ -891,3 +891,29 @@ def test_suspect_splits_tell_a_missing_split_from_a_crash():
     assert r["date"] == Day(2022, 7, 18) and r["date_before"] == Day(2022, 7, 15)
     assert r["price_ratio"] == pytest.approx(2.0) and r["share_ratio"] == pytest.approx(2.0)
     assert suspect_splits(panel, counts, start=Day(2022, 7, 19)).is_empty()
+
+
+def test_an_empty_list_means_nothing_not_everything(v):
+    day = {"start": D(2021, 6, 1), "end": D(2021, 6, 1)}
+    full = v.market_cap(None, **day)
+    for empty in ([], "", ()):
+        for by in ("ticker", "security"):
+            got = v.market_cap(empty, by=by, **day)
+            assert got.height == 0 and got.columns == full.columns and full.height > 0
+            assert v.short_interest(empty, by=by, date_by="settlement").height == 0
+            assert v.short_volume(empty, by=by).height == 0
+            assert v.fundamentals(["revenue"], tickers=empty, by=by, **day).height == 0
+        assert v.public_float(empty).height == 0 and v.public_float().height > 0
+        for read in (v.cik_map, v.share_counts, v.basis, v.successors):
+            assert read(empty).height == 0
+    assert v.ranks(D(2021, 6, 1), types=[]).filter(pl.col("type").is_not_null()).height == 0
+
+
+def test_tickers_keep_their_case(v):
+    """"alph" is ALPH; AlPH (a Massive-style suffix) is another ticker, never upper-cased to it."""
+    day = {"start": D(2021, 6, 1), "end": D(2021, 6, 1)}
+    for by in ("ticker", "security"):
+        assert v.market_cap("alph", by=by, **day)["security_id"].to_list() == ["S1"]
+        assert v.market_cap("AlPH", by=by, **day).height == 0
+        assert v.short_interest("alph", by=by, end=D(2021, 12, 31)).height == 2
+        assert v.short_interest("AlPH", by=by, end=D(2021, 12, 31)).height == 0

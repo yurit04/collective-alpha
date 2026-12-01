@@ -14,7 +14,8 @@ User docs: README.md in this folder. Design: docs/decisions/0004-vinculum.md.
 | `RATIOS` | ratio name -> EDGAR item (earnings_yield, book_to_market, sales_to_price, cash_flow_yield) |
 | `ConfigError` | invalid settings |
 
-`Vinculum` methods (reads take `backend="polars"|"pandas"`):
+`Vinculum` methods (reads take `backend="polars"|"pandas"`; tickers and ids go through
+massive-subspace-stream's `ticker_list`: None is everything, an empty list nothing):
 - `build(years=None)`: rebuild everything (~30 s); `check()`: [(name, passed, detail)]; `status()`
 - `market_cap(tickers, start, end, by="ticker"|"security", primary_only=False, lazy=False)`:
   date, security_id, ticker, type, cik, cik_status, close (raw), volume, dollar_volume,

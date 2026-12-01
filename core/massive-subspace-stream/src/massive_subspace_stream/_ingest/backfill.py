@@ -34,6 +34,7 @@ from .._layout import Layout
 from .._sources.flatfiles import FlatFileClient, RemoteFile
 from .._sources.rest import NotEntitledError, RestClient, RestError
 from .._storage import dir_size, read_parquet_if_exists, upsert_parquet, write_parquet
+from .._symbols import ticker_list
 
 log = logging.getLogger("massive_subspace_stream")
 
@@ -230,7 +231,9 @@ class Ingestor:
             log.warning("%s: the %s plan reaches back to %s; starting there instead of %s",
                         dataset, plan.name, horizon, start_d)
             start_d = horizon
-        tickers = sorted({t.strip().upper() for t in tickers if t.strip()}) if tickers else None
+        tickers = sorted(set(ticker_list(tickers))) if tickers is not None else None
+        if tickers == []:
+            raise ValueError("tickers is empty; pass None for every ticker")
         if spec.kind == "bars" and tickers:
             log.warning("%s always stores every ticker; ignoring the ticker filter", dataset)
             tickers = None

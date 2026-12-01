@@ -11,6 +11,7 @@ User docs: README.md in this folder.
 | `load_settings(config_file=None, **overrides)` / `Settings` | resolved configuration |
 | `Ingestor(settings)` | `.flat(dataset, start, end, tickers)`, `.rest(names, full)`, `.rest_defaults()`, `.initial()`, `.sync()`, `.verify()` -> {missing, broken, unrepairable}, `.identity(fetch)`; for other packages' tick jobs: `.tick_files(kind, start, end)` -> [(day, bytes)], `.download_ticks(kind, day, dest_dir)` -> .csv.gz path, `.convert_ticks(kind, src, dest, tickers)` -> rows |
 | `StreamService(settings, channels, watchlist, watch_channels)` | `await .run()`; prefer the CLI |
+| `ticker_list(tickers)` | tickers as a caller typed them -> list; None stays None (everything), an empty list stays empty (nothing); only all-lowercase names are upper-cased |
 | `ConfigError`, `BusyError`, `JobResult` | errors (BusyError: another job holds the writer lock) / job summaries |
 
 `Settings.plan` (`"starter"|"developer"|"advanced"`, see `_config.PLANS`) sets the history limit
@@ -32,7 +33,7 @@ datasets left out of default refreshes.
 - `tickers(active, types)`, `splits()`, `dividends()`, `financials("income"|"balance"|"cash_flow", tickers, start, end)`,
   `short_interest()`, `short_volume()`, `news()`, `dataset(name, ...)` for any REST dataset
 - `trading_days(start, end)`, `sessions(start, end)` (NYSE, incl. early closes)
-- `live(kind, tickers, start, end)`, `scan(dataset)` (lazy polars), `coverage()`, `datasets()`
+- `live(kind, tickers, start, end)` (no dates: today), `scan(dataset)` (lazy polars), `coverage()`, `datasets()`
 - `follow(kind, tickers, poll_seconds=5, since=None, timeout=None)`: generator of new live rows
   (reads the stream service's files; never open a second websocket)
 - `stream_status()`: is the stream service running, what it subscribes to, its counters
@@ -52,6 +53,7 @@ _identity/      security master: fetch.py (snapshots, dated lookups), build.py (
                 linking, ids), actions.py (splits/dividends per security), checks.py, run.py,
                 overrides.csv (manual corrections, one documented row each)
 _sessions.py    exchange_calendars XNYS wrapper
+_symbols.py     ticker_list
 _store.py       Store
 _services.py    launchd plists; status() reads them through ocular-implant's job_state/job_schedule
 cli.py          `subspace` (typer)
@@ -59,6 +61,12 @@ cli.py          `subspace` (typer)
 
 Invariants:
 - A partition is marked in the catalog only after its file is safely renamed into place.
+- Tickers are case sensitive: TpC is a preferred, TPC another company (133 such pairs), and
+  security ids can end in lowercase (`...:ABXw`). Every read and filter, here and in other
+  packages, goes through `ticker_list`; never `.upper()` a ticker or an id.
+- Only None means everything: `if tickers is not None`, never `if tickers`. A download refuses an
+  empty list.
+- `live`, `trades` and `quotes` without dates mean today, never the whole history.
 - An empty read has the columns a full one has (a span with no files goes through the same
   pipeline: security_id, factors, `columns=`).
 - Reading creates nothing: `Store` opens the catalog with `create=False` (a missing catalog reads

@@ -19,12 +19,14 @@ from ._adjust import (
 )
 from ._catalog import Catalog
 from ._config import Settings, load_settings
+from ._datasets.flat import empty_ticks
 from ._datasets.rest import REST_DATASETS
 from ._dates import ET, to_date, today_et
 from ._identity.build import map_to_security
-from ._ingest.stream import TIME_COLUMN, read_status
+from ._ingest.stream import TIME_COLUMN, empty_live, read_status
 from ._layout import Layout
 from ._sessions import filter_session, session_table, trading_days
+from ._symbols import ticker_list
 
 Backend = Literal["polars", "pandas"]
 LIVE_KINDS = ("bars_1m", "bars_1s", "trades", "quotes", "luld")
@@ -51,14 +53,6 @@ class Store:
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
-    def _tickers(tickers: str | Iterable[str] | None) -> list[str] | None:
-        if tickers is None:
-            return None
-        if isinstance(tickers, str):
-            tickers = tickers.split(",")
-        return [t.strip().upper() for t in tickers if t.strip()]
-
-    @staticmethod
     def _out(lf: pl.LazyFrame, backend: Backend, lazy: bool):
         if lazy:
             if backend != "polars":
@@ -80,7 +74,7 @@ class Store:
 
     def _range(self, start: Any, end: Any, default_days: int | None = None) -> tuple[date, date]:
         end_d = to_date(end) or today_et()
-        start_d = to_date(start) or (end_d - timedelta(days=default_days) if default_days else date(2003, 1, 1))
+        start_d = to_date(start) or (end_d - timedelta(days=default_days) if default_days is not None else date(2003, 1, 1))
         if start_d > end_d:
             raise ValueError(f"start {start_d} is after end {end_d}")
         return start_d, end_d
@@ -89,7 +83,7 @@ class Store:
     def _filter(lf: pl.LazyFrame, tickers: list[str] | None, start: date, end: date,
                 date_col: str = "date") -> pl.LazyFrame:
         lf = lf.filter(pl.col(date_col).is_between(start, end))
-        if tickers:
+        if tickers is not None:
             lf = lf.filter(pl.col("ticker").is_in(tickers))
         return lf
 
@@ -139,7 +133,7 @@ class Store:
         Returns ticker, date, security_id, name, type (null security_id: not trading then).
         """
         master = self._require_identity("security_master")
-        tickers = self._tickers(tickers) or []
+        tickers = ticker_list(tickers) or []
         day = to_date(on) or self._require_identity("securities")["last_trade"].max()
         df = map_to_security(pl.DataFrame({"ticker": tickers, "date": [day] * len(tickers)},
                                           schema={"ticker": pl.String, "date": pl.Date}), master)
@@ -149,8 +143,8 @@ class Store:
     def securities(self, tickers=None, active: bool | None = None, backend: Backend = "polars"):
         """One row per security: latest attributes, every ticker it used, first/last trade."""
         df = self._require_identity("securities")
-        tickers = self._tickers(tickers)
-        if tickers:
+        tickers = ticker_list(tickers)
+        if tickers is not None:
             df = df.filter(pl.col("tickers").list.eval(pl.element().is_in(tickers)).list.any())
         if active is not None:
             df = df.filter(pl.col("active") == active)
@@ -159,8 +153,8 @@ class Store:
     def security_master(self, tickers=None, backend: Backend = "polars"):
         """One row per ticker and validity window: which security a ticker meant when."""
         df = self._require_identity("security_master")
-        tickers = self._tickers(tickers)
-        if tickers:
+        tickers = ticker_list(tickers)
+        if tickers is not None:
             df = df.filter(pl.col("ticker").is_in(tickers))
         return self._out(df.lazy(), backend, False)
 
@@ -168,8 +162,8 @@ class Store:
         """Point-in-time attributes per security at each month end (`as_of`): ticker, name, type,
         primary_exchange, cik, FIGIs, as Massive's reference data showed them that day."""
         df = self._require_identity("security_attributes")
-        ids = self._tickers(security_ids)
-        if ids:
+        ids = ticker_list(security_ids)
+        if ids is not None:
             df = df.filter(pl.col("security_id").is_in(ids))
         return self._out(df.lazy(), backend, False)
 
@@ -180,8 +174,8 @@ class Store:
         if kind not in ("splits", "dividends"):
             raise ValueError("kind must be 'splits' or 'dividends'")
         df = self._require_identity(kind)
-        ids = self._tickers(security_ids)
-        if ids:
+        ids = ticker_list(security_ids)
+        if ids is not None:
             df = df.filter(pl.col("security_id").is_in(ids))
         return self._out(df.lazy(), backend, False)
 
@@ -202,7 +196,8 @@ class Store:
     ):
         """OHLCV bars.
 
-        tickers   one ticker, a list, a comma-separated string, or None for all.
+        tickers   one ticker, a list, a comma-separated string, or None for all (an empty list reads
+                  nothing). Case: see `ticker_list` ("aapl" is AAPL, TpC is not TPC).
         start/end inclusive trading dates ('YYYY-MM-DD', date, datetime, Timestamp).
         freq      '1d' (daily) or '1min'. Other bar sizes belong in feature packages.
         adjust    None (raw, as traded), 'splits', or 'all' (splits + dividends = total return).
@@ -217,7 +212,7 @@ class Store:
 
         With a security master (`subspace identity build`), every row has a `security_id`.
         """
-        tickers = self._tickers(tickers)
+        tickers = ticker_list(tickers)
         if by not in ("ticker", "security"):
             raise ValueError("by must be 'ticker' or 'security'")
         master = self._identity("security_master")
@@ -225,7 +220,7 @@ class Store:
         if by == "security":
             if master is None:
                 raise FileNotFoundError("by='security' needs the security master. Run: subspace identity build")
-            if not tickers:
+            if tickers is None:
                 raise ValueError("by='security' needs tickers or security ids")
             wanted = self._resolve_ids(tickers, to_date(end) or today_et(), master)
             tickers = master.filter(pl.col("security_id").is_in(wanted))["ticker"].unique().sort().to_list()
@@ -236,7 +231,7 @@ class Store:
             if session not in (None, "all"):
                 raise ValueError("session filtering applies to minute bars only")
         elif freq in ("1min", "1m", "minute"):
-            if start is None and not tickers:
+            if start is None and tickers is None:
                 raise ValueError("minute bars for every ticker need a start date (or pass lazy=True and filter yourself)")
             start_d, end_d = self._range(start, end)
             days = self.catalog.partition_keys("bars_minute", start_d.isoformat(), end_d.isoformat())
@@ -295,8 +290,8 @@ class Store:
 
     # ------------------------------------------------------------------ ticks
     def _ticks(self, kind: str, tickers, start, end, backend: Backend, lazy: bool):
-        tickers = self._tickers(tickers)
-        if not tickers and not lazy:
+        tickers = ticker_list(tickers)
+        if tickers is None and not lazy:
             raise ValueError(f"{kind} for every ticker are huge; pass tickers, or lazy=True and filter yourself")
         start_d, end_d = self._range(start, end if end is not None else start, default_days=0)
         parts = self.catalog.partitions(kind, start_d.isoformat(), end_d.isoformat())
@@ -314,10 +309,8 @@ class Store:
                 )
         lf = self._scan([self.layout.ticks_file(kind, date.fromisoformat(p["partition"])) for p in parts])
         if lf is None:
-            return self._out(pl.DataFrame({"ticker": [], "sip_timestamp": []},
-                                          schema={"ticker": pl.String, "sip_timestamp": pl.Datetime("ns", "UTC")}).lazy(),
-                             backend, lazy)
-        if tickers:
+            return self._out(empty_ticks(kind).lazy(), backend, lazy)
+        if tickers is not None:
             lf = lf.filter(pl.col("ticker").is_in(tickers))
         return self._out(lf, backend, lazy)
 
@@ -349,9 +342,9 @@ class Store:
         lf = self._dataset_lazy(name)
         if lf is None:
             raise FileNotFoundError(f"'{name}' has not been downloaded yet. Run: subspace backfill rest {name}")
-        tickers = self._tickers(tickers)
+        tickers = ticker_list(tickers)
         names = lf.collect_schema().names()
-        if tickers:
+        if tickers is not None:
             if "ticker" in names:
                 lf = lf.filter(pl.col("ticker").is_in(tickers))
             elif "tickers" in names:
@@ -371,7 +364,7 @@ class Store:
             raise FileNotFoundError("tickers not downloaded yet. Run: subspace backfill rest tickers")
         if active is not None:
             lf = lf.filter(pl.col("active") == active)
-        if types:
+        if types is not None:
             lf = lf.filter(pl.col("type").is_in(list(types)))
         return self._out(lf, backend, False)
 
@@ -433,9 +426,9 @@ class Store:
             ref = (ref.select([c for c in ref_cols if c in names])
                    .sort("active", descending=True).unique("ticker", keep="first"))
             traded = traded.join(ref, on="ticker", how="left")
-            if types:
+            if types is not None:
                 traded = traded.filter(pl.col("type").is_in(list(types)))
-        elif types:
+        elif types is not None:
             raise FileNotFoundError("filtering by type needs reference tickers. Run: subspace backfill rest tickers")
         return self._out(traded.sort("ticker"), backend, False)
 
@@ -459,7 +452,7 @@ class Store:
             out = out.with_columns(*[pl.col(f"__latest_{c}").alias(c) for c in cols])
         out = out.select("ticker", "close", "volume", "security_id", "name", "type", "primary_exchange",
                          "active", "composite_figi", "cik")
-        if types:
+        if types is not None:
             out = out.filter(pl.col("type").is_in(list(types)))
         return out.sort("ticker")
 
@@ -475,7 +468,8 @@ class Store:
     # ------------------------------------------------------------------ live and raw access
     def live(self, kind: str = "bars_1m", tickers=None, start: Any = None, end: Any = None,
              backend: Backend = "polars", lazy: bool = False):
-        """Data captured by the live stream (provisional until replaced by official files)."""
+        """Data captured by the live stream (provisional until replaced by official files).
+        Without dates: today's."""
         if kind not in LIVE_KINDS:
             raise ValueError(f"kind must be one of {LIVE_KINDS}")
         start_d, end_d = self._range(start, end if end is not None else start, default_days=0)
@@ -485,10 +479,10 @@ class Store:
             if start_d.isoformat() <= day <= end_d.isoformat():
                 files += live_files(day_dir)
         if not files:
-            return self._out(pl.DataFrame(schema={"ticker": pl.String}).lazy(), backend, lazy)
+            return self._out(empty_live(kind).lazy(), backend, lazy)
         lf = pl.scan_parquet(files, missing_columns="insert", extra_columns="ignore")
-        tickers = self._tickers(tickers)
-        if tickers:
+        tickers = ticker_list(tickers)
+        if tickers is not None:
             lf = lf.filter(pl.col("ticker").is_in(tickers))
         return self._out(lf, backend, lazy)
 
@@ -516,7 +510,7 @@ class Store:
         """
         if kind not in LIVE_KINDS:
             raise ValueError(f"kind must be one of {LIVE_KINDS}")
-        tickers = self._tickers(tickers)
+        tickers = ticker_list(tickers)
         watermark = since or datetime.now(UTC)
         if watermark.tzinfo is None:
             raise ValueError("since must be timezone-aware (UTC)")
@@ -544,7 +538,7 @@ class Store:
             return None
         lf = pl.scan_parquet(files, missing_columns="insert", extra_columns="ignore")
         lf = lf.filter(pl.col("received_at") > after, pl.col("received_at") <= until)
-        if tickers:
+        if tickers is not None:
             lf = lf.filter(pl.col("ticker").is_in(tickers))
         return lf.sort("received_at", TIME_COLUMN[kind], "ticker").collect()
 

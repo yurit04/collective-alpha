@@ -157,6 +157,11 @@ def _transform_ticks(kind: str, df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def empty_ticks(kind: str) -> pl.DataFrame:
+    """No rows, with the columns stored trades or quotes have."""
+    return _transform_ticks(kind, pl.from_arrow(pa.schema(TICK_CSV_TYPES[kind]).empty_table()))
+
+
 def convert_ticks(kind: str, src: Path, dest: Path, tickers: Iterable[str] | None = None,
                   block_size: int = 64 << 20) -> int:
     """Stream a trades/quotes CSV.gz into Parquet with bounded memory.
@@ -164,7 +169,7 @@ def convert_ticks(kind: str, src: Path, dest: Path, tickers: Iterable[str] | Non
     Optionally keeps only `tickers`. Returns the number of rows written.
     """
     types = TICK_CSV_TYPES[kind]
-    keep = sorted(set(tickers)) if tickers else None
+    keep = sorted(set(tickers)) if tickers is not None else None
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = tmp_path_for(dest)
     rows = 0
@@ -193,9 +198,7 @@ def convert_ticks(kind: str, src: Path, dest: Path, tickers: Iterable[str] | Non
                 writer.write_table(table, row_group_size=ROW_GROUP_SIZE)
                 rows += df.height
         if writer is None:
-            schema_df = empty if empty is not None else _transform_ticks(
-                kind, pl.from_arrow(pa.schema(types).empty_table())
-            )
+            schema_df = empty if empty is not None else empty_ticks(kind)
             schema_df.head(0).write_parquet(tmp, compression=COMPRESSION)
         else:
             writer.close()

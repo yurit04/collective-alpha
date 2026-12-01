@@ -180,7 +180,8 @@ def mapped_dividends(dividends: pl.DataFrame, master: pl.DataFrame, securities: 
     want = ["ticker", "ex_dividend_date", "cash_amount", "currency", "distribution_type",
             "historical_adjustment_factor"]
     d = dividends.select([c for c in want if c in dividends.columns])
-    for c, t in (("currency", pl.String), ("distribution_type", pl.String),
+    for c, t in (("ticker", pl.String), ("ex_dividend_date", pl.Date), ("cash_amount", pl.Float64),
+                 ("currency", pl.String), ("distribution_type", pl.String),
                  ("historical_adjustment_factor", pl.Float64)):
         if c not in d.columns:
             d = d.with_columns(pl.lit(None, t).alias(c))

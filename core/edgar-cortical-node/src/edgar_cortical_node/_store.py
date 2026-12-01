@@ -69,7 +69,7 @@ class EdgarStore:
     def scan(self, ciks: Any = None) -> pl.LazyFrame:
         """Lazy frame over stored facts (only the buckets holding `ciks`, if given)."""
         ciks = self._ciks(ciks)
-        buckets = sorted({bucket_of(c) for c in ciks}) if ciks else range(BUCKETS)
+        buckets = sorted({bucket_of(c) for c in ciks}) if ciks is not None else range(BUCKETS)
         files = [self.layout.bucket_file(b) for b in buckets]
         files = [f for f in files if f.exists()]
         if not files:
@@ -77,7 +77,7 @@ class EdgarStore:
                 raise FileNotFoundError("no EDGAR facts stored yet. Run: cortical backfill")
             return pl.DataFrame(schema=FACT_SCHEMA).lazy()
         lf = pl.scan_parquet(files)
-        return lf.filter(pl.col("cik").is_in(ciks)) if ciks else lf
+        return lf.filter(pl.col("cik").is_in(ciks)) if ciks is not None else lf
 
     # ------------------------------------------------------------------ raw facts
     def facts(self, ciks: Any = None, tags: Iterable[str] | str | None = None, start: Any = None,
@@ -118,7 +118,7 @@ class EdgarStore:
             raise FileNotFoundError("no profiles yet. Run: cortical profiles (1.6 GB download)")
         df = pl.read_parquet(path)
         ciks = self._ciks(ciks)
-        return self._out(df.filter(pl.col("cik").is_in(ciks)) if ciks else df, backend)
+        return self._out(df.filter(pl.col("cik").is_in(ciks)) if ciks is not None else df, backend)
 
     def names(self, ciks: Any = None, backend: Backend = "polars"):
         """Company name history: cik, name, valid_from, valid_to (null = unknown start / current)."""
@@ -127,7 +127,7 @@ class EdgarStore:
             raise FileNotFoundError("no profiles yet. Run: cortical profiles (1.6 GB download)")
         df = pl.read_parquet(path)
         ciks = self._ciks(ciks)
-        return self._out(df.filter(pl.col("cik").is_in(ciks)) if ciks else df, backend)
+        return self._out(df.filter(pl.col("cik").is_in(ciks)) if ciks is not None else df, backend)
 
     @staticmethod
     def concepts() -> dict[str, dict]:
@@ -160,7 +160,7 @@ class EdgarStore:
         if use:
             lf = pl.scan_parquet(self.layout.series_file).filter(pl.col("item").is_in(items))
             ciks = self._ciks(ciks)
-            if ciks:
+            if ciks is not None:
                 lf = lf.filter(pl.col("cik").is_in(ciks))
             return self._out(lf.collect(), backend)
         return self._out(self._build_series(items, ciks, policy), backend)
@@ -194,7 +194,7 @@ class EdgarStore:
         if self._use_materialized(policy, materialized):
             lf = pl.scan_parquet(self.layout.shares_file)
             ciks = self._ciks(ciks)
-            if ciks:
+            if ciks is not None:
                 lf = lf.filter(pl.col("cik").is_in(ciks))
             return self._out(lf.collect(), backend)
         facts = self.facts(ciks, tags=list(SHARE_TAGS))

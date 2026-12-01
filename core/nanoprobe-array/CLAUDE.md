@@ -17,7 +17,8 @@ User docs: README.md in this folder. Design: docs/decisions/0014-intraday.md.
 | `summarize(minutes, sessions, daily)` | one summary row per security and day |
 | `parse_freq`, `BAR_COLUMNS`, `SUMMARY_COLUMNS`, `ENV_ROOT` | helpers and schemas |
 
-`Nanoprobe` methods (reads take `backend="polars"|"pandas"`):
+`Nanoprobe` methods (reads take `backend="polars"|"pandas"`; tickers go through
+massive-subspace-stream's `ticker_list`: None is everything, an empty list nothing):
 - `bars(tickers, start, end, freq="5min", by, fill="none"|"grid", prev_close, features, or_minutes,
   lookback, include_live)`: needs tickers (whole market: `days`)
 - `days(start, end, tickers, top, size, freq, fill="grid", prev_close, features, ...)` -> iterator of

@@ -159,8 +159,7 @@ def build_identity(layout: Layout, catalog: Catalog, client=None, fetch: bool = 
     splits = read_stock_dividends(splits, closes)
     n_splits = splits.height
     splits = check_splits_against_prices(splits, closes)
-    dividends = mapped_dividends(data["dividends"], master, securities, closes) if data["dividends"].height \
-        else pl.DataFrame()
+    dividends = mapped_dividends(data["dividends"], master, securities, closes)
 
     outputs = {"security_master": master, "securities": securities, "security_attributes": attrs,
                "splits": splits, "dividends": dividends}

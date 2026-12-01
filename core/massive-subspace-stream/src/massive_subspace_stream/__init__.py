@@ -8,6 +8,7 @@ Public API (import only these from other packages):
     Ingestor       programmatic backfills / sync (the CLI wraps it)
     StreamService  programmatic live stream (the CLI wraps it)
     ConfigError    raised for missing settings or credentials
+    ticker_list    tickers as a caller typed them -> a list (the rule every store reads them by)
     BusyError      another job is writing to the data root (nothing was done)
 """
 
@@ -15,6 +16,8 @@ from ._config import ConfigError, Settings, load_settings
 from ._ingest.backfill import BusyError, Ingestor, JobResult
 from ._ingest.stream import StreamService
 from ._store import Store
+from ._symbols import ticker_list
 
-__all__ = ["BusyError", "ConfigError", "Ingestor", "JobResult", "Settings", "Store", "StreamService", "load_settings"]
+__all__ = ["BusyError", "ConfigError", "Ingestor", "JobResult", "Settings", "Store", "StreamService",
+           "load_settings", "ticker_list"]
 __version__ = "0.1.0"

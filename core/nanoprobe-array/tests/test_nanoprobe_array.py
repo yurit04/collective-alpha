@@ -78,7 +78,7 @@ class FakeStore:
              include_live=False, **_):
         src = MINUTES if freq == "1min" else DAILY
         out = src.filter(pl.col("date").is_between(start, end))
-        if tickers:
+        if tickers is not None:
             out = out.filter(pl.col("ticker").is_in(list(tickers)) | pl.col("security_id").is_in(list(tickers)))
         return out
 
@@ -328,3 +328,25 @@ def test_bars_without_a_security_master_say_what_to_run(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="subspace identity build"):
         Nanoprobe(root=tmp_path, store=NoMaster()).bars("A", DAYS[0])
+
+
+def test_an_empty_list_means_nothing_not_everything(tmp_path):
+    p = Nanoprobe(root=tmp_path, store=FakeStore())
+    p.build(workers=1)
+    for empty in ([], "", ()):
+        got = p.bars(empty, DAYS[0], DAYS[2], freq="15min")
+        assert got.height == 0 and got.columns == p.bars("A", DAYS[0], DAYS[2], freq="15min").columns
+        assert p.auctions(empty, DAYS[0]).height == 0
+        assert p.summaries(empty).height == 0 and p.summaries().height == 6
+        assert all(b.height == 0 for _, b in p.days(DAYS[0], DAYS[2], tickers=empty, freq="15min"))
+    assert p.summaries("a").height == 3                          # "a" means A, as in every store
+
+
+def test_universe_types_none_reaches_vinculum_as_none(tmp_path):
+    class Vin:
+        def universe(self, on, **kw):
+            return kw
+
+    p = Nanoprobe(root=tmp_path, store=FakeStore(), vinculum=Vin())
+    assert p.universe(DAYS[0], types=None)["types"] is None
+    assert p.universe(DAYS[0], types=["CS"])["types"] == ("CS",)

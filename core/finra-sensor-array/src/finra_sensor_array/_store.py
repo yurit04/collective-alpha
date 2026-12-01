@@ -59,10 +59,8 @@ class FinraStore:
             lf = lf.filter(pl.col(date_col) >= s)
         if e:
             lf = lf.filter(pl.col(date_col) <= e)
-        names = _list(tickers)
-        if names:
-            # "aapl" means AAPL; mixed case (NTGr, ABRpD) is a Massive suffix and stays as typed.
-            names = [n.upper() if n == n.lower() else n for n in names]
+        names = ticker_list(tickers)
+        if names is not None:
             wanted = set(names) | set(finra_symbols(names, dataset))
             lf = lf.filter(pl.col("symbol").is_in(sorted(wanted)))
         lf = lf.sort(date_col, "symbol")
@@ -104,9 +102,13 @@ class FinraStore:
         return out
 
 
-def _list(x: str | Iterable[str] | None) -> list[str] | None:
-    if x is None:
+def ticker_list(tickers: str | Iterable[str] | None) -> list[str] | None:
+    """massive-subspace-stream's rule for tickers as a caller typed them, copied (this package
+    depends on no market data package; tests/test_shared_helpers.py checks they agree): None
+    (everything) stays None, an empty list stays empty, only all-lowercase names are upper-cased
+    ("aapl" is AAPL; NTGr and ABRpD are Massive suffixes)."""
+    if tickers is None:
         return None
-    if isinstance(x, str):
-        x = x.split(",")
-    return [t.strip() for t in x if t.strip()]  # case kept: Massive writes preferreds as ABRpD
+    names = tickers.split(",") if isinstance(tickers, str) else tickers
+    stripped = (n.strip() for n in names)
+    return [n.upper() if n == n.lower() else n for n in stripped if n]

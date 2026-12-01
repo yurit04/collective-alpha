@@ -342,3 +342,17 @@ def test_search_gives_up_on_answers_without_the_id(settings):
     client.lookups.clear()
     build_identity(layout, catalog, client, overrides=OVERRIDES.clear())
     assert client.lookups == []                         # and never asked again
+
+
+def test_no_dividends_still_gives_a_typed_table():
+    """A store without dividends used to save a table without columns, and
+    security_actions("dividends", [...]) then failed on the missing security_id."""
+    from massive_subspace_stream._identity.actions import mapped_dividends
+
+    master = pl.DataFrame({"security_id": ["S"], "ticker": ["A"], "valid_from": [date(2024, 1, 2)],
+                           "valid_to": [date(2024, 1, 5)]})
+    secs = pl.DataFrame({"security_id": ["S"], "tickers": [["A"]], "last_ticker": ["A"], "active": [True], "first_trade": [date(2024, 1, 2)],
+                         "last_trade": [date(2024, 1, 5)]})
+    closes = pl.LazyFrame(schema={"security_id": pl.String, "date": pl.Date, "close": pl.Float64})
+    out = mapped_dividends(pl.DataFrame(), master, secs, closes)
+    assert out.height == 0 and {"security_id", "ex_dividend_date", "cash_amount", "factor"} <= set(out.columns)

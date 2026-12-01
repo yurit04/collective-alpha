@@ -18,7 +18,8 @@ folder. Design: docs/decisions/0016-adaptation-matrix.md, 0017-cost-calibration.
 | `MEASURE_VERSION`, `RunResult`, `ConfigError`, `BusyError` | measure version stored per day / run summary / errors |
 | `Calibration`, `FittedSpread` | what `calibrate()` returns: `spread` (FittedSpread: adv_slope, vol_slope, knots, levels by year, `predict(adv, vol, year)`), `validation` (held-out period by ADV bucket, against the former volume rule), `close`, `impact`, `tod` (multiplier by segment start), `tod_pairs()` (tactical-cube's `tod`), `to_json()` |
 
-`AdaptationMatrix` methods (reads take `backend="polars"|"pandas"`, `by="ticker"|"security"`, `lazy`):
+`AdaptationMatrix` methods (reads take `backend="polars"|"pandas"`, `by="ticker"|"security"`, `lazy`; an
+empty span keeps the stored tables' columns):
 - `daily(tickers, start, end)`: per measured day and ticker: `qhs_bps` (time-weighted quoted
   half-spread), `qspread` ($), `depth_usd`, `q_ns`; `eff_bps` (dollar-weighted effective
   half-spread), `eff_ew_bps`, `eff_lit_bps`, `eff_trf_bps`; `rs_1m_bps`, `pi_1m_bps`,

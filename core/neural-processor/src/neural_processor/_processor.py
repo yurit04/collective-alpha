@@ -17,7 +17,8 @@ from ._transforms import transform as _transform
 Backend = Literal["polars", "pandas"]
 LAG_TOLERANCE = "10d"      # daily panels: the row a year earlier may be this far back
 SHORT_TOLERANCE = "35d"    # FINRA reports twice a month; older than this is missing
-BASE = ["date", "security_id", "ticker", "cik", "sector", "issuer_market_cap"]
+BASE = {"date": pl.Date, "security_id": pl.String, "ticker": pl.String, "cik": pl.String, "sector": pl.String,
+        "issuer_market_cap": pl.Float64}
 
 
 def _day(d: Any) -> date | None:
@@ -139,8 +140,9 @@ class Processor:
         f = v.fundamentals(items, start=f_start, end=e, tickers=tickers, by=by, freq=freq, ratios=False,
                            policy=policy)
         if f.is_empty():
-            return self._out(pl.DataFrame(schema={c: pl.String for c in BASE}).with_columns(
-                [pl.lit(None, pl.Float64).alias(n) for n in names]), backend)
+            return self._out(pl.DataFrame(schema={
+                **BASE, **({"rank": pl.UInt32, "size_bucket": pl.String} if top is not None or size is not None else {}),
+                **{n: pl.Float64 for n in names}}), backend)
         if market:
             dates = f["date"].unique().to_list()
             m = (v.scan().filter(pl.col("date").is_in(dates)).select("date", "security_id", *market)

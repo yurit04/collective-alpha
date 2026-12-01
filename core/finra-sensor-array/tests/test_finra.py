@@ -209,3 +209,14 @@ def test_show_prints_both_datasets_as_plain_tables(tmp_path, monkeypatch):
     none = CliRunner().invoke(cli.app, ["show", "ZZZZ"])           # short interest stored, not for ZZZZ
     assert none.exit_code == 1 and none.output.splitlines() == [
         "short interest: none for ZZZZ", "short volume: no short_volume stored yet. Run: sensor backfill short-volume"]
+
+
+def test_an_empty_ticker_list_means_nothing_not_everything(settings):
+    d = D(2018, 8, 1)
+    fake = FakeClient(files={("CNMS", d): daily(d, [("A", 7, 20, "B,Q,N"), ("B", 1, 3, "N")])})
+    Ingestor(settings, client=fake, today=lambda: D(2018, 8, 3)).short_volume(d, d)
+    store = FinraStore(settings=settings)
+    assert store.short_volume().height == 2
+    for empty in ([], "", ()):
+        got = store.short_volume(empty)
+        assert got.height == 0 and got.columns == store.short_volume().columns

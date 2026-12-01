@@ -21,7 +21,8 @@ User docs: README.md in this folder. Design: docs/decisions/0006-finra-sensor-ar
 - `short_volume(tickers, start, end)`: date, symbol, short_volume, short_exempt_volume,
   total_volume (off-exchange), markets, source (CNMS | TRF+ADF | ORF)
 - `scan(dataset)`, `status()`
-- `tickers` accept Massive-style tickers (BRK.B, ABRpD) or FINRA symbols
+- `tickers` accept Massive-style tickers (BRK.B, ABRpD) or FINRA symbols; None reads everything,
+  an empty list nothing (a copy of massive-subspace-stream's `ticker_list`)
 
 CLI: `sensor backfill short-interest|short-volume [--start --end] | sync | status [--json] | show T | service install|remove|status [--json]`.
 

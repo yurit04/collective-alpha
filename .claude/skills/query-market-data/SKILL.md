@@ -35,6 +35,8 @@ store.securities(tickers="FB")              # all securities that used a ticker,
 ```
 - Group, join and de-duplicate by `security_id`, never by `ticker`, in anything spanning time.
 - `by="security"` resolves tickers as of `end` (default today): use the current ticker or an id.
+- Tickers are case sensitive in Massive's way: `TpC` is a preferred, `TPC` another company. Only
+  all-lowercase input is upper-cased (`aapl`). None means every ticker, an empty list none.
 - If `security_id` is missing, the master is not built: ask the user before running
   `uv run subspace identity build` (first run is a 10-20 minute download).
 

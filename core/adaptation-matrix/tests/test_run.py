@@ -229,3 +229,20 @@ def test_one_run_at_a_time(tmp_path):
     m.layout.ensure()
     with m.layout.run_lock("test"), pytest.raises(BusyError):
         m.run(days=[D1])
+
+
+def test_reads_take_tickers_as_the_other_stores_do(tmp_path):
+    m, _ = make(tmp_path)
+    m.run(days=[D1])
+    assert m.daily("aaa", D1, D1).height == 1 and m.daily("AaA", D1, D1).height == 0
+    assert m.daily("AAA,BBB").height == 2 and m.daily([]).height == 0 and m.daily().height == 3
+    assert m.daily("S-A", by="security").height == 1
+
+
+def test_an_empty_span_keeps_the_columns(tmp_path):
+    m, _ = make(tmp_path)
+    m.run(days=[D1])
+    for read in (m.daily, m.minute, m.trades):
+        got = read(start=D3, end=D3)
+        assert got.height == 0 and got.schema == read().schema
+    assert m.buckets(start=D3, end=D3).columns == m.buckets().columns

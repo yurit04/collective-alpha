@@ -202,3 +202,38 @@ def test_query_bars_prints_a_plain_table_and_writes_csv(settings, tmp_path):
     assert lines[0].split()[:3] == ["ticker", "date", "timestamp"] and "shape:" not in out
     assert lines[-1] == "5 rows; showing the last 2" and len(lines) == 5
     assert run.invoke(cli.app, [*args, "--csv", str(tmp_path / "b.csv")]).output == f"wrote 5 rows to {tmp_path / 'b.csv'}\n"
+
+
+def test_an_empty_ticker_list_never_downloads_everything(settings):
+    client = FakeFlatClient()
+    ing = Ingestor(settings, flat_client=client)
+    with pytest.raises(ValueError, match="empty"):
+        ing.flat("trades", D1, D1, tickers=[])
+    assert client.downloads == []
+
+
+def test_backfill_with_empty_symbols_stops(settings, monkeypatch):
+    """`--symbols "$UNSET"` used to mean every ticker (3-9 GB a day)."""
+    from massive_subspace_stream import cli
+    from typer.testing import CliRunner
+
+    monkeypatch.setattr(cli, "_ingestor", lambda: pytest.fail("no job may start"))
+    out = CliRunner().invoke(cli.app, ["backfill", "history", "--dataset", "trades", "--start", "2024-01-02",
+                                       "--symbols", ""])
+    assert out.exit_code == 1 and "--symbols is empty" in out.output
+
+
+def test_tick_filter_keeps_the_case_of_preferreds(settings, monkeypatch):
+    ing = Ingestor(settings, flat_client=FakeFlatClient())
+    seen = {}
+    monkeypatch.setattr(ing, "_todo", lambda spec, remote, tickers, force: seen.update(t=tickers) or [])
+    ing.flat("trades", D1, D1, tickers=["TpC", "aapl"])
+    assert seen["t"] == ["AAPL", "TpC"]
+
+
+def test_convert_ticks_with_an_empty_filter_keeps_nothing(tmp_path):
+    src = tmp_path / "t.csv.gz"
+    header = "ticker,conditions,correction,exchange,id,participant_timestamp,price,sequence_number,sip_timestamp,size,tape,trf_id,trf_timestamp"
+    src.write_bytes(gzip.compress((header + "\nAAPL,,0,11,2,1793260802914466179,250.0,3445,1793260802928367159,100,3,,0\n").encode()))
+    assert convert_ticks("trades", src, tmp_path / "a.parquet", []) == 0
+    assert convert_ticks("trades", src, tmp_path / "b.parquet", None) == 1

@@ -50,6 +50,25 @@ def test_day_copies_agree(module):
         assert got == want and type(got) is type(want), (module, given, got)
 
 
+def test_ticker_list_copies_agree():
+    """finra-sensor-array has its own copy of massive-subspace-stream's ticker rule."""
+    from finra_sensor_array._store import ticker_list as finra
+    from massive_subspace_stream import ticker_list as massive
+
+    for given in (None, "", [], "aapl, MSFT", ["TpC", " brk.b ", "BBG000BB07P9:ABXw", ""], ("ABRpD",)):
+        assert finra(given) == massive(given), given
+
+
+def test_no_store_upper_cases_tickers_by_itself():
+    """Reads take tickers through ticker_list: a bare .upper() turns TpC into another company."""
+    own = []
+    for f in sorted(ROOT.glob("core/*/src/*/_store.py")) + sorted(ROOT.glob("core/*/src/*/_probe.py")):
+        for i, line in enumerate(f.read_text().splitlines(), 1):
+            if ".upper()" in line and "n.upper() if n == n.lower() else n" not in line:
+                own.append(f"{f.relative_to(ROOT)}:{i}")
+    assert own == []
+
+
 def test_clis_log_through_ocular_implant():
     """Every CLI sets up its logging with ocular_implant.setup_logging (short terminal lines,
     full log files); none builds its own handlers or formats (decision 0019)."""

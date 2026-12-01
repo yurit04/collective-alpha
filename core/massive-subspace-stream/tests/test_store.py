@@ -144,3 +144,133 @@ def test_store_on_a_missing_root_reads_empty_and_creates_nothing(tmp_path):
     assert store.coverage().height == 0
     assert store.catalog.get("bars_day", "2024-01-02") is None and store.catalog.get_state("identity", "last_build") is None
     assert not (tmp_path / "absent").exists()
+
+
+# ---------------------------------------------------------------- tickers: case and empty lists
+def test_ticker_list_upper_cases_only_all_lowercase_input():
+    from massive_subspace_stream import ticker_list
+
+    assert ticker_list(None) is None
+    assert ticker_list("aapl, MSFT ,brk.b") == ["AAPL", "MSFT", "BRK.B"]
+    assert ticker_list(["TpC", "ABRpD", "NTGr"]) == ["TpC", "ABRpD", "NTGr"]   # Massive's suffixes
+    assert ticker_list(["BBG000BB07P9:ABXw"]) == ["BBG000BB07P9:ABXw"]         # security ids
+    assert ticker_list([]) == [] and ticker_list("") == [] and ticker_list(" , ") == []
+
+
+@pytest.fixture
+def preferred(settings):
+    """TPC (Tutor Perini) next to TpC (a preferred): two companies."""
+    layout = Layout(settings.data_root)
+    layout.ensure()
+    cat = Catalog(layout.catalog_path)
+    d = date(2024, 11, 29)
+    write_parquet(bars_frame([(t, d, utc(2024, 11, 29, 5), c, c, c, c, 1.0, 1) for t, c in (("TPC", 25.0), ("TpC", 18.0))]),
+                  layout.bars_day_file(2024))
+    cat.mark("bars_day", d.isoformat(), 2, 0)
+    window = {"valid_from": [d, d], "valid_to": [d, d], "name": ["Tutor", "Pref"], "type": ["CS", "PFD"],
+              "cik": ["1", "2"], "method": ["figi", "figi"], "linked_by": ["", ""]}
+    ids = ["BBG1:TPC", "BBG2:TpCw"]
+    write_parquet(pl.DataFrame({"security_id": ids, "ticker": ["TPC", "TpC"], **window}),
+                  layout.identity_file("security_master"))
+    write_parquet(pl.DataFrame({"security_id": ids, "tickers": [["TPC"], ["TpC"]], "name": ["Tutor", "Pref"],
+                                "type": ["CS", "PFD"], "last_trade": [d, d], "active": [True, True],
+                                "primary_exchange": ["XNYS", "XNYS"], "cik": ["1", "2"], "composite_figi": ["", ""]}),
+                  layout.identity_file("securities"))
+    write_parquet(pl.DataFrame({"security_id": ids, "as_of": [d, d], "name": ["Tutor", "Pref"], "type": ["CS", "PFD"],
+                                "primary_exchange": ["XNYS", "XNYS"], "cik": ["1", "2"], "composite_figi": ["", ""]}),
+                  layout.identity_file("security_attributes"))
+    write_parquet(pl.DataFrame({"security_id": ids, "ticker": ["TPC", "TpC"], "execution_date": [d, d],
+                                "split_from": [1.0, 1.0], "split_to": [2.0, 2.0]}), layout.identity_file("splits"))
+    return Store(settings=settings)
+
+
+def test_a_preferred_is_never_read_as_the_common_stock(preferred):
+    day = {"start": "2024-11-29", "end": "2024-11-29"}
+    assert preferred.bars("TpC", **day)["close"].to_list() == [18.0]
+    assert preferred.bars("tpc", **day)["close"].to_list() == [25.0]
+    assert preferred.bars("TpC", by="security", **day)["close"].to_list() == [18.0]
+    assert preferred.bars(["BBG2:TpCw"], by="security", **day)["close"].to_list() == [18.0]
+    assert preferred.resolve("TpC")["security_id"].to_list() == ["BBG2:TpCw"]
+    assert preferred.security_master("TpC")["name"].to_list() == ["Pref"]
+    assert preferred.security_attributes("BBG2:TpCw").height == 1
+    assert preferred.security_actions("splits", ["BBG2:TpCw"])["ticker"].to_list() == ["TpC"]
+
+
+def test_an_empty_list_means_nothing_not_everything(preferred):
+    day = {"start": "2024-11-29", "end": "2024-11-29"}
+    full = preferred.bars(None, **day)
+    assert full.height == 2
+    for empty in ([], "", ()):
+        got = preferred.bars(empty, **day)
+        assert got.height == 0 and got.columns == full.columns
+        assert preferred.bars(empty, by="security", **day).height == 0
+        for read in (preferred.securities, preferred.security_master, preferred.security_attributes):
+            assert read(empty).height == 0 and read(None).height == 2
+        assert preferred.security_actions("splits", empty).height == 0
+        assert preferred.bars(empty, freq="1min").height == 0
+    assert preferred.universe("2024-11-29", types=[]).height == 0
+    assert preferred.universe("2024-11-29").height == 2
+
+
+def test_an_empty_list_filters_datasets_and_tickers_too(store):
+    assert store.splits([]).height == 0 and store.splits().height == 1
+    assert store.tickers(types=[]).height == 0 and store.tickers().height == 3
+    assert store.trades([], start="2024-11-29").height == 0
+    with pytest.raises(ValueError, match="huge"):
+        store.trades(None, start="2024-11-29")
+
+
+def test_ticks_and_live_default_to_today_not_to_2003(store, settings, monkeypatch):
+    import massive_subspace_stream._store as mod
+    from massive_subspace_stream._ingest.stream import LiveWriter
+
+    monkeypatch.setattr(mod, "today_et", lambda: date(2024, 12, 3))
+    writer = LiveWriter(Layout(settings.data_root))
+    for day in (2, 3):
+        start = int(utc(2024, 12, day, 14, 30).timestamp() * 1000)
+        writer.add({"ev": "AM", "sym": "SPY", "s": start, "e": start + 60_000, "o": day, "h": 5, "l": 5, "c": 5, "v": 9})
+    writer.flush(now=utc(2024, 12, 3, 15, 0))
+    assert store.live("bars_1m")["date"].to_list() == [date(2024, 12, 3)]
+    assert store.live("bars_1m", end="2024-12-02")["date"].to_list() == [date(2024, 12, 2)]
+    with pytest.warns(UserWarning, match=r"2024-12-03\.\.2024-12-03"):
+        store.trades("SPY")
+    with pytest.warns(UserWarning, match=r"2024-12-02\.\.2024-12-02"):
+        store.trades("SPY", end="2024-12-02")
+
+
+@pytest.mark.parametrize("kind", ["trades", "quotes"])
+def test_empty_ticks_have_the_columns_of_stored_ones(store, kind):
+    from massive_subspace_stream._datasets.flat import empty_ticks
+
+    with pytest.warns(UserWarning):
+        got = getattr(store, kind)("AAPL", start="2024-11-29")
+    assert got.schema == empty_ticks(kind).schema
+    assert {"ticker", "sip_timestamp", "sequence_number"} <= set(got.columns)
+
+
+@pytest.mark.parametrize("kind", ["bars_1m", "bars_1s", "trades", "quotes", "luld"])
+def test_empty_live_reads_have_the_columns_of_captured_ones(store, kind):
+    got = store.live(kind, "SPY", start="2024-12-02")
+    assert got.height == 0 and {"ticker", "date", "received_at"} <= set(got.columns)
+
+
+def test_live_empty_schema_is_what_the_writer_stores(store, settings):
+    from massive_subspace_stream._ingest.stream import LiveWriter
+
+    empty = store.live("bars_1m", start="2024-12-02")
+    writer = LiveWriter(Layout(settings.data_root))
+    start = int(utc(2024, 12, 2, 14, 30).timestamp() * 1000)
+    writer.add({"ev": "AM", "sym": "SPY", "s": start, "e": start + 60_000, "o": 5, "h": 5, "l": 5, "c": 5, "v": 9})
+    writer.flush(now=utc(2024, 12, 2, 15, 0))
+    assert store.live("bars_1m", start="2024-12-02").schema == empty.schema
+
+
+def test_identity_show_keeps_the_case_of_a_preferred(preferred, settings, monkeypatch):
+    from massive_subspace_stream import cli
+    from typer.testing import CliRunner
+
+    monkeypatch.setattr(cli, "_settings", lambda: settings)
+    out = CliRunner().invoke(cli.app, ["identity", "show", "TpC"])
+    assert out.exit_code == 0 and "BBG2:TpCw" in out.output and "BBG1:TPC" not in out.output
+    assert "BBG1:TPC" in CliRunner().invoke(cli.app, ["identity", "show", "tpc"]).output
+    assert "BBG2:TpCw" in CliRunner().invoke(cli.app, ["identity", "show", "BBG2:TpCw"]).output

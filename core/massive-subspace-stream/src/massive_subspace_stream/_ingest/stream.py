@@ -27,6 +27,7 @@ import polars as pl
 from .._config import Settings
 from .._layout import Layout
 from .._storage import write_parquet
+from .._symbols import ticker_list
 
 log = logging.getLogger("massive_subspace_stream.stream")
 
@@ -116,6 +117,12 @@ def normalize(event: str, rows: list[dict[str, Any]], received_at: datetime | No
         df = df.with_columns(pl.lit(received_at).cast(pl.Datetime("ns", "UTC")).alias("received_at"))
     first = ["ticker", "date", ts]
     return df.select(first + [c for c in df.columns if c not in first])
+
+
+def empty_live(kind: str) -> pl.DataFrame:
+    """No rows, with the columns captured rows of this kind have."""
+    event = next(ev for ev, (k, _) in CHANNELS.items() if k == kind)
+    return normalize(event, [], received_at=datetime.now(UTC)).head(0)
 
 
 @dataclass
@@ -215,7 +222,7 @@ class StreamService:
         self.layout = Layout(settings.data_root)
         self.layout.ensure()
         self.channels = [c.upper() for c in (channels if channels is not None else settings.stream_channels)]
-        self.watchlist = [t.upper() for t in (watchlist if watchlist is not None else settings.stream_watchlist)]
+        self.watchlist = ticker_list(watchlist if watchlist is not None else settings.stream_watchlist)
         self.watch_channels = [c.upper() for c in (watch_channels if watch_channels is not None
                                                    else settings.stream_watchlist_channels)]
         unknown = [c for c in self.channels + self.watch_channels if c not in CHANNELS]

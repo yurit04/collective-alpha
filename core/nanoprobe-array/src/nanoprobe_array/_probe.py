@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import polars as pl
+from massive_subspace_stream import ticker_list
 
 from ._bars import grid, resample
 from ._clock import clock, parse_freq
@@ -41,14 +42,6 @@ def _day(d: Any) -> date | None:
     if isinstance(d, date):
         return d
     return date.fromisoformat(str(d)[:10])
-
-
-def _ids(tickers: str | Iterable[str] | None) -> list[str] | None:
-    if tickers is None:
-        return None
-    if isinstance(tickers, str):
-        return [t.strip() for t in tickers.split(",") if t.strip()]
-    return list(tickers)
 
 
 def _out(df: pl.DataFrame, backend: str):
@@ -102,8 +95,6 @@ class Nanoprobe:
 
     def _daily(self, tickers: list[str] | None, start: date, end: date, by: str) -> pl.DataFrame:
         raw = self.store.bars(tickers, start=start - timedelta(days=14), end=end, adjust="all", by=by)
-        if raw.height == 0:
-            return pl.DataFrame(schema={"date": pl.Date, "security_id": pl.String, "prev_close": pl.Float64})
         return daily_prices(raw).filter(pl.col("date").is_between(start, end))
 
     def auctions(self, tickers: str | Iterable[str] | None, start: Any, end: Any = None,
@@ -116,7 +107,7 @@ class Nanoprobe:
         never as an input to a decision taken during that day.
         """
         start = _day(start)
-        d = self._daily(_ids(tickers), start, _day(end) or start, by)
+        d = self._daily(ticker_list(tickers), start, _day(end) or start, by)
         return _out(d.rename({"open": "open_auction", "close": "close_auction"}), backend)
 
     # ------------------------------------------------------------------ bars
@@ -146,8 +137,8 @@ class Nanoprobe:
         features (FEATURES); vol_ratio needs fill='grid' and is null for the first days.
         For every security at once use `days()`: a year of the whole market does not fit in memory.
         """
-        ids = _ids(tickers)
-        if not ids:
+        ids = ticker_list(tickers)
+        if ids is None:
             raise ValueError("bars() needs tickers; for the whole market iterate with days()")
         start = _day(start)
         end = _day(end) or start
@@ -168,10 +159,10 @@ class Nanoprobe:
         return features(b, names, or_minutes=or_minutes, lookback=lookback, history=history)
 
     def universe(self, on: Any, top: int | None = None, size: str | None = None,
-                 types: Iterable[str] = ("CS", "ADRC")) -> pl.DataFrame:
+                 types: Iterable[str] | None = ("CS", "ADRC")) -> pl.DataFrame:
         """vinculum's size universe for `on`, ranked at the previous month end (known before the
         open): date, security_id, ticker, rank, size_bucket ... as vinculum returns it."""
-        return self.vinculum.universe(_day(on), top=top, size=size, types=tuple(types))
+        return self.vinculum.universe(_day(on), top=top, size=size, types=None if types is None else tuple(types))
 
     def days(self, start: Any, end: Any = None, tickers: str | Iterable[str] | None = None,
              top: int | None = None, size: str | None = None, freq: str | int = "5min",
@@ -191,17 +182,17 @@ class Nanoprobe:
         names = _check(features) if features is not None else []
         if "vol_ratio" in names and fill != "grid":
             raise ValueError("vol_ratio compares bars across days: use fill='grid'")
-        ids = _ids(tickers)
+        ids = ticker_list(tickers)
         need_prev = prev_close or any(FEATURES[x].needs == "prev_close" for x in names)
         warm = lookback if "vol_ratio" in names else 0
         cal = self.store.trading_days(start - timedelta(days=int(warm * 1.6) + 7), end)
         first = cal.index(next(d for d in cal if d >= start)) if any(d >= start for d in cal) else len(cal)
         cal = cal[max(0, first - warm):]
-        only_ids = ids if not (top or size) else None     # read just these (tickers that day or ids)
+        only_ids = ids if top is None and size is None else None     # read just these (tickers that day or ids)
         if not cal:
             return
         sessions = self.store.sessions(cal[0], cal[-1])
-        if only_ids:
+        if only_ids is not None:
             yield from self._days_named(only_ids, cal, start, end, sessions, n, fill, need_prev, names,
                                         or_minutes, lookback, warm, include_live)
             return
@@ -209,7 +200,7 @@ class Nanoprobe:
         daily = None
         for d in cal:
             raw = self._minutes(None, d, d, include_live=include_live)
-            if top or size:
+            if top is not None or size is not None:
                 keep = set(self.universe(d, top=top, size=size)["security_id"].to_list())
                 if ids:
                     keep |= set(raw.filter(pl.col("ticker").is_in(ids) | pl.col("security_id").is_in(ids))
@@ -276,8 +267,8 @@ class Nanoprobe:
             lf = lf.filter(pl.col("date") >= start)
         if end:
             lf = lf.filter(pl.col("date") <= end)
-        ids = _ids(tickers)
-        if ids:
+        ids = ticker_list(tickers)
+        if ids is not None:
             lf = lf.filter(pl.col("ticker").is_in(ids) | pl.col("security_id").is_in(ids))
         if columns:
             lf = lf.select(columns)

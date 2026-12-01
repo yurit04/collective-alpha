@@ -13,7 +13,8 @@ User docs: README.md in this folder. Design: docs/decisions/0003-edgar-cortical-
 | `CONCEPTS` / `Concept` | item name -> kind (flow, instant, per_share), unit, tags in priority order, nonnegative, second_quarter |
 | `ConfigError`, `JobResult` | errors / job summaries |
 
-`EdgarStore` methods (all take `backend="polars"|"pandas"`; `ciks` are ints or padded strings):
+`EdgarStore` methods (all take `backend="polars"|"pandas"`; `ciks` are ints or padded
+strings; None reads every company, an empty list none):
 - `series(items, ciks, policy="first"|"latest", materialized=None)`: long table cik, item, unit, period
   (quarter/half/annual/instant), start, end, value, filed, available_from, tag, source
   (reported/derived/redated), ttm, ttm_available_from. 31 items (flows, instants, eps_basic and

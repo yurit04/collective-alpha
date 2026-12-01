@@ -617,3 +617,24 @@ def test_public_float_dated_at_fiscal_year_end_is_moved_back():
     assert s["end"].to_list() == [D(2023, 6, 30), D(2024, 3, 31), D(2024, 6, 30), D(2026, 1, 20)]
     assert s["source"].to_list() == ["reported", "reported", "redated", "reported"]
     assert s.filter(pl.col("source") == "redated")["filed"].to_list() == [D(2025, 2, 14)]
+
+
+def test_an_empty_cik_list_means_nothing_not_everything(loaded):
+    store = loaded["store"]
+    assert store.scan([]).collect().height == 0 and store.scan().collect().height > 0
+    assert store.facts([]).height == 0
+    for materialized in (True, False):
+        assert store.series("revenue", [], materialized=materialized).height == 0
+        assert store.shares([], materialized=materialized).height == 0
+        assert store.series("revenue", [], materialized=materialized).columns == store.series("revenue").columns
+    assert store.as_of(D(2024, 6, 1), []).height == 0
+
+
+def test_an_empty_cik_list_filters_profiles_and_names(settings):
+    layout = EdgarStore(settings=settings).layout
+    layout.profiles_file.parent.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame({"cik": ["0000000001"]}).write_parquet(layout.profiles_file)
+    pl.DataFrame({"cik": ["0000000001"]}).write_parquet(layout.names_file)
+    store = EdgarStore(settings=settings)
+    assert store.profiles([]).height == 0 and store.profiles().height == 1
+    assert store.names([]).height == 0 and store.names().height == 1

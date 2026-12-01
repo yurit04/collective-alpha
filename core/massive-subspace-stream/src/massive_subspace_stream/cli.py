@@ -34,6 +34,7 @@ from ._datasets.flat import FLAT_DATASETS
 from ._datasets.rest import REST_DATASETS
 from ._dates import today_et
 from ._layout import Layout
+from ._symbols import ticker_list
 
 app = typer.Typer(help="massive-subspace-stream: Massive market data for the Collective.", no_args_is_help=True,
                   pretty_exceptions_show_locals=False)
@@ -248,6 +249,8 @@ def backfill_history(
     """Fill a date range of a flat-file dataset (bars, or on-demand trades/quotes)."""
     if dataset not in FLAT_DATASETS:
         fail(f"unknown dataset '{dataset}'; choose from {', '.join(FLAT_DATASETS)}")
+    if symbols is not None and not _split(symbols):
+        fail("--symbols is empty; name the tickers, or leave the option out for every ticker")
     if dataset in ("trades", "quotes") and not symbols:
         typer.secho(f"No --symbols given: storing every ticker's {dataset} (several GB per day).",
                     fg=typer.colors.YELLOW)
@@ -529,7 +532,7 @@ def identity_show(ticker: Annotated[str, typer.Argument(help="A ticker or securi
         master = store.security_master()
     except FileNotFoundError as exc:
         fail(str(exc))
-    ticker = ticker.strip().upper()
+    ticker = (ticker_list([ticker]) or [ticker])[0]
     ids = master.filter((pl.col("ticker") == ticker) | (pl.col("security_id") == ticker))["security_id"].unique()
     if not ids.len():
         fail(f"{ticker}: not in the security master")

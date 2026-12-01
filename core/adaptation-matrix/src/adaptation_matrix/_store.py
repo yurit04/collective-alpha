@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 import polars as pl
+from massive_subspace_stream import ticker_list
 
 from ._config import Settings, load_settings
 from ._layout import Layout
@@ -45,20 +46,17 @@ class AdaptationMatrix:
 
     # ------------------------------------------------------------------ reads
     def _scan(self, table: str, tickers, start, end, by: str) -> pl.LazyFrame | None:
-        files = self.layout.files(table)
+        stored = self.layout.files(table)
         start_d, end_d = _day(start), _day(end)
-        files = [f for f in files if (start_d is None or f.parent.name[5:] >= start_d.isoformat())
+        files = [f for f in stored if (start_d is None or f.parent.name[5:] >= start_d.isoformat())
                  and (end_d is None or f.parent.name[5:] <= end_d.isoformat())]
-        if not files:
-            return None
+        if not files:       # an empty span keeps the table's columns, if any day is stored
+            return pl.scan_parquet(stored[-1]).head(0) if stored else None
         lf = pl.scan_parquet(files, missing_columns="insert", extra_columns="ignore") if len(files) > 1 \
             else pl.scan_parquet(files[0])
         if tickers is not None:
-            names = [tickers] if isinstance(tickers, str) else list(tickers)
             col = "security_id" if by == "security" else "ticker"
-            if by == "ticker":
-                names = [n.upper() for n in names]
-            lf = lf.filter(pl.col(col).is_in(names))
+            lf = lf.filter(pl.col(col).is_in(ticker_list(tickers)))
         return lf
 
     def _out(self, lf: pl.LazyFrame | None, table: str, backend: Backend, lazy: bool):

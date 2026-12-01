@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import polars as pl
+from massive_subspace_stream import ticker_list
 
 from ._config import Settings, load_settings
 from ._layout import Layout
@@ -78,14 +79,6 @@ class Vinculum:
     def _out(df: pl.DataFrame, backend: Backend):
         return df.to_pandas() if backend == "pandas" else df
 
-    @staticmethod
-    def _list(x: str | Iterable[str] | None) -> list[str] | None:
-        if x is None:
-            return None
-        if isinstance(x, str):
-            x = x.split(",")
-        return [t.strip() for t in x if t.strip()]
-
     def _share_events(self, ids: list[str]) -> pl.DataFrame:
         """Massive's splits for these securities without the price-only events (spin-offs
         recorded as splits, which change the price, not the shares): the events per-share
@@ -122,7 +115,7 @@ class Vinculum:
         `Store.bars(by="security")`."""
         res = self.store.resolve(tickers, on=on) if on else self.store.resolve(tickers)
         found = dict(zip(res["ticker"], res["security_id"], strict=False))
-        missing = [t.upper() for t in tickers if not found.get(t.upper())]
+        missing = [t for t in tickers if not found.get(t)]
         if missing:
             m = self.store.security_master(missing)
             if m.height:
@@ -130,7 +123,7 @@ class Vinculum:
                 last = (m.with_columns(before.alias("__ok")).sort("__ok", "valid_from")
                         .group_by("ticker").agg(pl.col("security_id").last()))
                 found.update(dict(zip(last["ticker"], last["security_id"], strict=False)))
-        return [found.get(t.upper()) or t for t in tickers]
+        return [found.get(t) or t for t in tickers]
 
     # ------------------------------------------------------------------ built tables
     def build(self, years: list[int] | None = None) -> dict[str, Any]:
@@ -143,21 +136,21 @@ class Vinculum:
         (verified, ticker, unverified, filled, repaired, override, rejected, missing),
         massive_cik, massive_name, edgar_name, similarity."""
         df = self._table("cik_map")
-        ids = self._list(security_ids)
-        return self._out(df.filter(pl.col("security_id").is_in(ids)) if ids else df, backend)
+        ids = ticker_list(security_ids)
+        return self._out(df.filter(pl.col("security_id").is_in(ids)) if ids is not None else df, backend)
 
     def share_counts(self, security_ids=None, backend: Backend = "polars"):
         """SEC share counts per security: as reported (`shares`) and in today's units of the
         security (`shares_now`), with end, filed, available_from, tag, basis_date, jump, unit_fixed."""
         df = self._table("share_counts")
-        ids = self._list(security_ids)
-        return self._out(df.filter(pl.col("security_id").is_in(ids)) if ids else df, backend)
+        ids = ticker_list(security_ids)
+        return self._out(df.filter(pl.col("security_id").is_in(ids)) if ids is not None else df, backend)
 
     def basis(self, security_ids=None, backend: Backend = "polars"):
         """Basis ratio per security (traded units per unit of the SEC's count) and how it was set."""
         df = self._table("basis")
-        ids = self._list(security_ids)
-        return self._out(df.filter(pl.col("security_id").is_in(ids)) if ids else df, backend)
+        ids = ticker_list(security_ids)
+        return self._out(df.filter(pl.col("security_id").is_in(ids)) if ids is not None else df, backend)
 
     def public_float(self, tickers=None, start: Any = None, end: Any = None, backend: Backend = "polars"):
         """Public float per company and 10-K (`dei:EntityPublicFloat`, the market value held by
@@ -171,8 +164,8 @@ class Vinculum:
             df = df.filter(pl.col("float_date") >= s)
         if e:
             df = df.filter(pl.col("float_date") <= e)
-        names = self._list(tickers)
-        if names:
+        names = ticker_list(tickers)
+        if names is not None:
             ids = self._ids(names, e)
             ciks = self.cik_map(ids)["cik"].drop_nulls().unique().to_list()
             df = df.filter(pl.col("cik").is_in(ciks))
@@ -196,12 +189,12 @@ class Vinculum:
             lf = lf.filter(pl.col("date") >= s)
         if e:
             lf = lf.filter(pl.col("date") <= e)
-        names = self._list(tickers)
-        if names:
+        names = ticker_list(tickers)
+        if names is not None:
             if by == "security":
                 lf = lf.filter(pl.col("security_id").is_in(self._ids(names, e)))
             else:
-                lf = lf.filter(pl.col("ticker").is_in([t.upper() for t in names]))
+                lf = lf.filter(pl.col("ticker").is_in(names))
         if primary_only:
             lf = lf.filter(pl.col("is_primary"))
         lf = lf.sort("date", "security_id")
@@ -242,7 +235,7 @@ class Vinculum:
         many = not isinstance(on, (str, date)) and isinstance(on, Iterable)
         days = sorted({_day(d) for d in on}) if many else [_day(on)]
         lf = self.scan().filter(pl.col("date").is_in(days) & pl.col("is_primary") & pl.col(col).is_not_null())
-        if types:
+        if types is not None:
             lf = lf.filter(pl.col("type").is_in(list(types)) | pl.col("type").is_null())
         df = (lf.select("date", "security_id", "ticker", "type", "cik", "issuer_market_cap", "issuer_float_market_cap")
               .collect().sort(["date", col, "security_id"], descending=[False, True, False])
@@ -365,9 +358,9 @@ class Vinculum:
         security_id, cik, predecessor_id, predecessor_cik, link_date, kind, ticker, price_ratio
         (first close of the new security / last close of the old one), evidence."""
         df = self._table("successors")
-        ids = self._list(security_ids)
+        ids = ticker_list(security_ids)
         return self._out(df.filter(pl.col("security_id").is_in(ids) | pl.col("predecessor_id").is_in(ids))
-                         if ids else df, backend)
+                         if ids is not None else df, backend)
 
     def _predecessor_ciks(self, base: pl.DataFrame) -> pl.DataFrame:
         """security_id, cik, __pc1/__ps1, __pc2/__ps2: predecessor CIKs and securities of each
@@ -438,12 +431,12 @@ class Vinculum:
 
     # ------------------------------------------------------------------ short data (FINRA)
     def _short_ids(self, tickers, by: str, end: date | None) -> list[str] | None:
-        names = self._list(tickers)
-        if not names:
+        names = ticker_list(tickers)
+        if names is None:
             return None
         if by == "security":
             return self._ids(names, end)
-        m = self.store.security_master([t.upper() if t == t.lower() else t for t in names])
+        m = self.store.security_master(names)
         return m["security_id"].unique().to_list()
 
     def short_interest(self, tickers=None, start: Any = None, end: Any = None,
