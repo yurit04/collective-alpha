@@ -129,10 +129,14 @@ def make_orders(targets: pl.DataFrame, held: pl.DataFrame, contracts: pl.DataFra
     # Without a price the target and current shares are set equal (trade 0), so the price check
     # must come first: a name that should be bought, sold or closed is blocked, never skipped.
     wanted = (pl.col("target_weight") != 0) | (pl.col("current_shares") != 0)
+    # Two securities on one contract (a wrong override, a successor listed next to its predecessor)
+    # would trade against each other, and each would count the other's shares as its own.
+    shared = pl.col("con_id").is_not_null() & (pl.len().over("con_id") > 1)
     status = (pl.when(~price_ok & wanted).then(pl.lit("blocked: no price"))
               .when(trade == 0).then(pl.lit(NONE))
               .when(~pl.col("contract_status").is_in(["ok", "override"]).fill_null(False))
               .then(pl.lit("blocked: contract ") + pl.col("contract_status").fill_null("missing"))
+              .when(shared).then(pl.lit("blocked: two names share its contract"))
               # An order in the new contract would not touch the shares held under the old one.
               .when((pl.col("held_con_id") != pl.col("con_id")) | (pl.col("__contracts") > 1))
               .then(pl.lit("blocked: held under another contract"))

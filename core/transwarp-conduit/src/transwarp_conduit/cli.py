@@ -13,6 +13,7 @@ from ocular_implant import (
     fail,
     frame_text,
     json_text,
+    one_writer,
     setup_logging,
     table,
     terminal_width,
@@ -178,6 +179,7 @@ def _sheet(c, sheet_id: str):
 
 
 @app.command()
+@one_writer
 def submit(sheet_id: str, live: Annotated[bool, typer.Option(help="Allow a live (non-paper) account.")] = False,
            yes: Annotated[bool, typer.Option("--yes", help="Skip the confirmation.")] = False) -> None:
     """Send a planned sheet's orders (market-on-close by default) after every check passes."""
@@ -198,6 +200,7 @@ def orders(sheet_id: Annotated[str | None, typer.Argument()] = None) -> None:
 
 
 @app.command()
+@one_writer
 def fills() -> None:
     """Pull today's executions into the journal and show the latest."""
     from ._config import mask
@@ -209,6 +212,7 @@ def fills() -> None:
 
 
 @app.command()
+@one_writer
 def reconcile(sheet_id: str) -> None:
     """Expected against actual positions for a sheet, and fill prices against the decision price."""
     c = _conduit()

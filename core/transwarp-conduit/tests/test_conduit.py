@@ -796,3 +796,29 @@ def test_cli_reconcile_of_an_unknown_sheet_is_a_short_error(tmp_path, monkeypatc
     monkeypatch.setattr(cli, "_conduit", lambda: c)
     r = CliRunner().invoke(cli.app, ["reconcile", "nosuchsheet"])
     assert r.exit_code == 1 and r.output.startswith("no order sheet nosuchsheet")
+
+
+def test_one_submit_at_a_time(tmp_path):
+    from ocular_implant import BusyError, WriterLock
+
+    b = sim()
+    c = conduit(tmp_path, b)
+    s = c.plan(targets(AAPL=0.02))
+    with WriterLock(c.root)("submit"):                                  # another terminal, mid-submit
+        with pytest.raises(BusyError, match="submit, pid"):
+            c.submit(s.sheet_id)
+        with pytest.raises(BusyError):
+            c.sync_fills()
+    assert b.orders().is_empty() and c.sheet(s.sheet_id).status == "planned"
+    assert c.submit(s.sheet_id).height == 1 and c.sync_fills().height == 0
+
+
+def test_two_names_on_one_contract_are_blocked(tmp_path):
+    b = sim()
+    c = conduit(tmp_path, b)
+    (c.root).mkdir(parents=True, exist_ok=True)
+    (c.root / "contract_overrides.csv").write_text("security_id,con_id,note\nBBG_MSFT,265598,wrong\n")
+    assert dict(c.plan(targets(AAPL=0.02)).orders.select("con_id", "status").iter_rows()) == {265598: "send"}
+    s = c.plan(targets(AAPL=0.02, MSFT=0.01))
+    assert s.status == "blocked" and s.to_send.is_empty()
+    assert s.orders["status"].to_list() == ["blocked: two names share its contract"] * 2

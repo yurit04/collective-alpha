@@ -11,6 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import polars as pl
+from ocular_implant import WriterLock, exclusive
 
 from ._broker import Broker, OrderRequest, PlacementError
 from ._config import ConduitError, ConduitSettings, is_paper, load_settings, mask
@@ -45,6 +46,7 @@ class Conduit:
         self.s = settings or load_settings()
         self.root = self.s.data_root()
         self.journal = Journal(self.root)
+        self.writer = WriterLock(self.root)          # one submit (or fills sync) at a time
         self.book = ContractBook(self.root, store, self.s.contract_max_age_days)
         self._broker, self._store, self._engine, self.costs = broker, store, engine, costs
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -264,6 +266,7 @@ class Conduit:
         close = self._close(day)
         return None if close is None else close - timedelta(minutes=self.s.cutoff_minutes)
 
+    @exclusive
     def submit(self, sheet_id: str, live: bool = False) -> pl.DataFrame:
         """Send a planned sheet's orders after every check passes; otherwise raise ConduitError
         and send nothing. Paper accounts only, unless live=True, settings.live and
@@ -334,6 +337,7 @@ class Conduit:
             o = b.orders()
         return o.filter(pl.col("order_ref") == sheet_id) if sheet_id else o.filter(pl.col("order_ref").is_not_null())
 
+    @exclusive
     def sync_fills(self) -> pl.DataFrame:
         """Pull today's executions into the journal; returns all journaled fills."""
         with self.session() as b:

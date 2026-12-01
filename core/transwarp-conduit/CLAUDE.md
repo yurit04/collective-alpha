@@ -53,6 +53,8 @@ Invariants (safety first; never weaken without the user's say-so):
 - Every order of a sheet that began to be sent ("submitting" event) counts as ordered. Managed is
   by security, not only by contract id (`_recognize` looks up contracts not seen before).
 - Never trade a name held under another contract than the one to be ordered (blocked).
+- Never trade two names on one contract (both blocked). One `submit` or `sync_fills` at a time (the
+  root's writer lock; a second one raises BusyError); `cancel` and `cancel_all` never wait for it.
 - Reads open read-only IB connections; only submit/cancel/cancel_all open writable ones.
 - Never trade a name whose contract status is not ok/override; never sell a position this
   package did not order (unmanaged positions are only reported).
