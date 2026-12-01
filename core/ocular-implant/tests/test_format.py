@@ -168,3 +168,20 @@ def test_setup_logging_calls_a_log_file_function_only_when_it_sets_up(tmp_path):
     setup_logging("ocular_test_lazy", verbose=True, log_file=path)
     assert calls == [1] and len(log.handlers) == 2 and log.level == logging.DEBUG
     assert len(setup_logging("ocular_test_none", log_file=lambda: None).handlers) == 1
+
+
+def test_infinite_values_print_instead_of_failing():
+    import polars as pl
+    from ocular_implant import compact, count, frame_text
+    inf = float("inf")
+    assert (compact(inf), compact(-inf, money=True), count(-inf)) == ("inf", "-inf", "-inf")
+    # One infinite ratio leaves the column's other values as they were.
+    assert [ln.split() for ln in frame_text(pl.DataFrame({"r": [0.5, inf, None]})).splitlines()] == \
+        [["r"], ["0.5000"], ["inf"], ["-"]]
+    assert frame_text(pl.DataFrame({"n": [2.0, inf, 3e6]})).split() == ["n", "2.00", "inf", "3.00M"]
+
+
+def test_a_damaged_plist_is_an_unknown_schedule(tmp_path):
+    from ocular_implant import job_schedule
+    (tmp_path / "x.plist").write_text('<?xml version="1.0"?><plist><dict><key>')
+    assert job_schedule(tmp_path / "x.plist") == {}

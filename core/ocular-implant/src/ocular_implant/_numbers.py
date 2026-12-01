@@ -14,7 +14,9 @@ def _missing(x: Any) -> bool:
 
 def count(n: Any) -> str:
     """49679476 -> 49,679,476 (a float is rounded to a whole number)."""
-    return "-" if _missing(n) else f"{round(n):,}"
+    if _missing(n):
+        return "-"
+    return f"{round(n):,}" if math.isfinite(n) else str(n)
 
 
 def compact(x: Any, money: bool = False) -> str:
@@ -23,6 +25,8 @@ def compact(x: Any, money: bool = False) -> str:
     number itself, to three significant digits (950, 12.3, 0.0457)."""
     if _missing(x):
         return "-"
+    if not math.isfinite(x):
+        return str(x)       # inf, -inf
     sign, a = ("-" if x < 0 else ""), abs(float(x))
     dollar = "$" if money else ""
     for size, unit in _UNITS:

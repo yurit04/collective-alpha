@@ -7,6 +7,7 @@ import plistlib
 import subprocess
 from pathlib import Path
 from typing import Any
+from xml.parsers.expat import ExpatError
 
 from ._cli import fail
 
@@ -42,7 +43,7 @@ def job_schedule(plist_path: Path | str) -> dict[str, Any]:
     {} when the file cannot be read."""
     try:
         plist = plistlib.loads(Path(plist_path).read_bytes())
-    except (OSError, plistlib.InvalidFileException):
+    except (OSError, plistlib.InvalidFileException, ExpatError):
         return {}
     starts = plist.get("StartCalendarInterval", [])
     starts = [starts] if isinstance(starts, dict) else starts

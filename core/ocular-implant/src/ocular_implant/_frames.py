@@ -62,7 +62,7 @@ def _column(s: pl.Series, money: bool, places: int | None, ident: bool = False) 
     if s.dtype.is_integer():
         return ["-" if v is None else str(v) for v in values] if ident else [count(v) for v in values]
     if s.dtype.is_float():
-        finite = [abs(v) for v in values if v is not None and not math.isnan(v)]
+        finite = [abs(v) for v in values if v is not None and math.isfinite(v)]
         top = max(finite, default=0.0)
         if money or top >= BIG:
             return [compact(v, money=money) for v in values]
