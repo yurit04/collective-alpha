@@ -4,7 +4,7 @@ Every builder orients the signal by its direction (neural_processor.SIGNALS; +1 
 else, such as a composite), so "top" is always the side expected to do better. Long-short
 portfolios have long weights summing to +1 and short weights to -1; long-only to +1. With
 `sector_neutral`, each sector's long and short legs are the same size (its share of the
-names), so every sector nets to zero. Output: date, security_id, weight, plus the panel's
+names), so every sector nets to zero; a sector without both legs (one name, no caps) is left out. Output: date, security_id, weight, plus the panel's
 ticker, sector and issuer_market_cap (for reports).
 """
 
@@ -78,9 +78,15 @@ def quantile_weights(panel: pl.DataFrame, col: str, q: float = 0.2, long_short: 
         x = x.with_columns(pl.col("sector").fill_null("(none)"))
     pct = (pl.col("__x").rank("ordinal").over(grp) - 0.5) / pl.len().over(grp)
     x = x.with_columns(pct.alias("__p"))
-    leg = pl.when(pl.col("__p") > 1 - q).then(1).when(long_short & (pl.col("__p") <= q)).then(-1).otherwise(0)
+    # Both edges alike (a name exactly on one is in neither leg), or small groups get one leg only.
+    leg = (pl.when(pl.col("__p") > 1 - q + 1e-9).then(1).when(long_short & (pl.col("__p") < q - 1e-9)).then(-1)
+           .otherwise(0))
     x = x.with_columns(leg.alias("__leg")).filter(pl.col("__leg") != 0).with_columns(_raw(weighting).alias("__r"))
     if sector_neutral:  # each sector's legs sized by its share of all names that date
+        total = pl.col("__r").sum().over(["date", "sector", "__leg"])
+        x = x.filter(total > 0)
+        if long_short:
+            x = x.filter(pl.col("__leg").n_unique().over(["date", "sector"]) == 2)
         share = pl.len().over(["date", "sector"]) / pl.len().over("date")
         x = x.with_columns((pl.col("__r") / pl.col("__r").sum().over(["date", "sector", "__leg"]) * share).alias("__r"))
     w = x.with_columns((pl.col("__leg") * pl.col("__r") / pl.col("__r").sum().over(["date", "__leg"]))
@@ -99,6 +105,7 @@ def rank_weights(panel: pl.DataFrame, col: str, sector_neutral: bool = False, ma
     r = pl.col("__x").rank("average").over(grp)
     x = x.with_columns((r - r.mean().over(grp)).alias("__c"))
     if sector_neutral:
+        x = x.filter(pl.col("__c").abs().sum().over(grp) > 0)      # one name, or every name ranked alike
         share = pl.len().over(["date", "sector"]) / pl.len().over("date")
         x = x.with_columns((pl.col("__c") / pl.col("__c").abs().sum().over(["date", "sector"]) * 2 * share).alias("__c"))
     x = x.with_columns(pl.col("__c").sign().cast(pl.Int8).alias("__leg"))

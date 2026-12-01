@@ -257,11 +257,17 @@ class FactorStudy:
             engine = engine or Engine(vinculum=v, store=store)
         self.processor, self.engine = processor, engine
         self.cache = Path(cache) if cache else PROJECT / "_cache"
-        self.through = date.fromisoformat(str(self.engine.vinculum.status()["through"])[:10])
+        status = self.engine.vinculum.status()
+        self.through = date.fromisoformat(str(status["through"])[:10])
+        # When the stores were last built: a rebuild (corrected splits, dividends, share counts)
+        # makes new cache files even when it reaches the same day.
+        built = self.engine.store.coverage().filter(pl.col("dataset").is_in(["identity", "bars_day"]))
+        self.data_version = {**dict(built.select("dataset", "updated_at").sort("dataset").iter_rows()),
+                             "vinculum": status.get("built_at")}
 
     def _cached(self, name: str, make, folder: str | None = None) -> pl.DataFrame:
         grid = {k: v for k, v in self.config.items() if k != "factors"}   # the factor list changes no run
-        key = json.dumps({"config": grid, "through": self.through}, sort_keys=True, default=str)
+        key = json.dumps({"config": grid, "through": self.through, "data": self.data_version}, sort_keys=True, default=str)
         path = self.cache / (folder or self.signal) / f"{name}_{hashlib.sha256(key.encode()).hexdigest()[:10]}.parquet"
         if path.exists():
             return pl.read_parquet(path)

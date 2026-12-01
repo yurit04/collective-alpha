@@ -100,6 +100,10 @@ Invariants:
   1 -> N (N > 10) are read as (N-1) -> N unless the security's close falls by nearer N across
   the date (`read_stock_dividends`: Alphabet 2022 and O'Reilly 2025 are real splits filed this
   way). Never apply the (N-1) -> N reading without that price test.
+- Mapped dividends sit on the real ex-date (`listed_ex_date` is Massive's): a large one with due
+  bills moves to the first trading day after its pay date, only where the price shows it
+  (`real_ex_dates`). Split ratios filed as cash are dropped, and an amount given per new share on a
+  split day is priced per old one (`drop_split_ratios`, `cash_before_split`).
 - Adding a REST dataset = one `RestSpec` entry in `_datasets/rest.py` (+ optional `Store` helper).
   `nightly=False` keeps a dataset out of default refreshes (short_interest, short_volume, float:
   finra-sensor-array and vinculum provide them); naming it still fetches it.

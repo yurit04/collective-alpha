@@ -112,12 +112,15 @@ class AdaptationMatrix:
         return self._out(self._scan("trades", tickers, start, end, by), "trades", backend, lazy)
 
     def days(self) -> pl.DataFrame:
-        """One row per day in state.json: status, set, version, rows, bytes, timings."""
+        """One row per day in state.json: status, set, `current` (this measure version, whole day),
+        `partial` (measured from the stored ticks of some tickers; `run` measures it again), rows,
+        bytes, timings."""
         state = self.layout.read_state().get("days", {})
         rows = []
         for d, rec in sorted(state.items()):
             rows.append({"day": date.fromisoformat(d), "status": rec.get("status"), "set": rec.get("set"),
-                         "current": rec.get("version") == MEASURE_VERSION, "interpolated": rec.get("interpolated"),
+                         "current": rec.get("version") == MEASURE_VERSION and not rec.get("partial"),
+                         "partial": bool(rec.get("partial")), "interpolated": rec.get("interpolated"),
                          "daily_rows": (rec.get("rows") or {}).get("daily"),
                          "trades_rows": (rec.get("rows") or {}).get("trades"),
                          "gb": round(sum((rec.get("bytes") or {}).values()) / 1e9, 3),
@@ -125,7 +128,7 @@ class AdaptationMatrix:
                          "download_s": rec.get("download_s"), "convert_s": rec.get("convert_s"),
                          "measure_s": rec.get("measure_s"), "error": rec.get("error")})
         schema = {"day": pl.Date, "status": pl.String, "set": pl.String, "current": pl.Boolean,
-                  "interpolated": pl.Boolean, "daily_rows": pl.Int64, "trades_rows": pl.Int64, "gb": pl.Float64,
+                  "partial": pl.Boolean, "interpolated": pl.Boolean, "daily_rows": pl.Int64, "trades_rows": pl.Int64, "gb": pl.Float64,
                   "download_gb": pl.Float64, "download_mb_s": pl.Float64, "download_s": pl.Float64,
                   "convert_s": pl.Float64, "measure_s": pl.Float64, "error": pl.String}
         return pl.DataFrame(rows, schema=schema)
@@ -263,7 +266,8 @@ class AdaptationMatrix:
         """Measure a day whose full trades and quotes are already in massive-subspace-stream's store
         (`subspace backfill history --dataset trades|quotes` without --symbols). Nothing is
         downloaded; a ticker-filtered stored day gives measures for those tickers only, so it never
-        replaces a day that `run` measured from the whole files (FileExistsError)."""
+        replaces a day that `run` measured from the whole files (FileExistsError), and such a day is
+        `partial`: not done for `run`."""
         d = _day(day)
         store = self.runner.store
         rec = self.layout.read_state().get("days", {}).get(d.isoformat(), {})

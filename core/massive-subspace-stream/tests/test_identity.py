@@ -354,8 +354,73 @@ def test_no_dividends_still_gives_a_typed_table():
     secs = pl.DataFrame({"security_id": ["S"], "tickers": [["A"]], "last_ticker": ["A"], "active": [True], "first_trade": [date(2024, 1, 2)],
                          "last_trade": [date(2024, 1, 5)]})
     closes = pl.LazyFrame(schema={"security_id": pl.String, "date": pl.Date, "close": pl.Float64})
-    out = mapped_dividends(pl.DataFrame(), master, secs, closes)
+    splits = pl.DataFrame(schema={"security_id": pl.String, "execution_date": pl.Date, "split_from": pl.Float64,
+                                  "split_to": pl.Float64})
+    out = mapped_dividends(pl.DataFrame(), master, secs, closes, splits)
     assert out.height == 0 and {"security_id", "ex_dividend_date", "cash_amount", "factor"} <= set(out.columns)
+
+
+def _dividends(rows, prices, splits=()):
+    """mapped_dividends for one security S, ticker A. rows: (ex, pay, cash, type); prices: day -> close."""
+    from massive_subspace_stream._identity.actions import mapped_dividends
+
+    days = sorted(prices)
+    master = pl.DataFrame({"security_id": ["S"], "ticker": ["A"], "valid_from": [days[0]], "valid_to": [days[-1]]})
+    secs = pl.DataFrame({"security_id": ["S"], "tickers": [["A"]], "last_ticker": ["A"], "active": [True],
+                         "first_trade": [days[0]], "last_trade": [days[-1]]})
+    closes = pl.DataFrame({"security_id": ["S"] * len(days), "date": days, "close": [prices[d] for d in days]}).lazy()
+    raw = pl.DataFrame([("A", ex, pay, cash, "USD", t) for ex, pay, cash, t in rows], orient="row",
+                       schema=["ticker", "ex_dividend_date", "pay_date", "cash_amount", "currency", "distribution_type"])
+    sp = pl.DataFrame([("S", d, f, t) for d, f, t in splits], orient="row", schema={
+        "security_id": pl.String, "execution_date": pl.Date, "split_from": pl.Float64, "split_to": pl.Float64})
+    return mapped_dividends(raw, master, secs, closes, sp)
+
+
+def test_a_dividend_with_due_bills_goes_ex_after_its_pay_date():
+    """SITE Centers 2025: listed 08-15 (flat), paid 08-29, fell by the 3.25 on 09-02."""
+    flat = {D(2025, 8, 14): 11.48, D(2025, 8, 15): 11.6, D(2025, 8, 29): 12.28}
+    row = [(D(2025, 8, 15), D(2025, 8, 29), 3.25, "special")]
+    moved = _dividends(row, {**flat, D(2025, 9, 2): 9.0}).row(0, named=True)
+    assert (moved["listed_ex_date"], moved["ex_dividend_date"]) == (D(2025, 8, 15), D(2025, 9, 2))
+    assert moved["prev_close"] == 12.28 and moved["factor"] == pytest.approx(1 - 3.25 / 12.28)
+
+    def ex(rows, prices, splits=()):
+        return _dividends(rows, prices, splits)["ex_dividend_date"].to_list()
+    assert ex(row, {**flat, D(2025, 9, 2): 12.3}) == [D(2025, 8, 15)]              # no fall after payment either
+    assert ex(row, {**flat, D(2025, 8, 15): 8.4, D(2025, 9, 2): 5.5}) == [D(2025, 8, 15)]   # fell on the listed date
+    assert ex(row, {**flat, D(2025, 8, 15): 30.0, D(2025, 8, 29): 12.28, D(2025, 9, 2): 9.0}) == [D(2025, 8, 15)]
+    assert ex(row, flat) == [D(2025, 8, 15)]                                       # not paid yet
+    assert ex(row, {**flat, D(2025, 9, 2): 9.0}, [(D(2025, 8, 20), 1.0, 2.0)]) == [D(2025, 8, 15)]
+    small = [(D(2025, 8, 15), D(2025, 8, 29), 1.0, "special")]
+    assert ex(small, {**flat, D(2025, 9, 2): 11.3}) == [D(2025, 8, 15)]
+
+
+def test_a_split_ratio_filed_as_cash_is_not_a_dividend():
+    px = {D(2003, 12, 1) + timedelta(days=i): 40.0 for i in range(60)}
+    two = [(D(2003, 12, 22), 1.0, 2.0)]
+
+    def amounts(rows):
+        return _dividends(rows, px, two)["cash_amount"].to_list()
+    assert amounts([(D(2003, 12, 22), None, 2.0, "unknown"), (D(2003, 12, 22), None, 0.1, "unknown")]) == [0.1]
+    assert amounts([(D(2003, 12, 3), None, 2.0, "unknown")]) == []                 # filed on the record date
+    assert amounts([(D(2003, 12, 22), None, 2.0, "special")]) == [2.0]             # Insperity 2017: really paid
+    assert amounts([(D(2003, 12, 29), None, 2.0, "unknown")]) == [2.0]             # after the split
+
+
+def test_a_dividend_on_the_day_of_a_split_is_taken_per_share_held_before():
+    px = {D(2004, 1, 5) + timedelta(days=i): 80.0 if i < 150 else 40.0 for i in range(300)}
+    split = D(2004, 1, 5) + timedelta(days=150)
+    before, after = split - timedelta(days=91), split + timedelta(days=91)
+
+    def factor(cash, later=0.14, kind="recurring"):
+        out = _dividends([(before, None, 0.28, "recurring"), (split, None, cash, kind), (after, None, later, "recurring")],
+                         px, [(split, 1.0, 2.0)])
+        row = out.filter(pl.col("ex_dividend_date") == split).row(0, named=True)
+        assert row["cash_amount"] == cash
+        return row["factor"]
+    assert factor(0.14) == pytest.approx(1 - 0.28 / 80)        # Avon 2004: per new share
+    assert factor(0.28) == pytest.approx(1 - 0.28 / 80)        # Hershey 2004: per old share
+    assert factor(1.0, kind="special") == pytest.approx(1 - 1 / 80)
 
 
 def test_an_empty_month_end_snapshot_is_asked_for_again(settings, monkeypatch):

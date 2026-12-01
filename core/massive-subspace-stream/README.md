@@ -165,6 +165,12 @@ reflect is dropped (185 of 6,234 testable, 3%: actions filed under the wrong com
 and stock dividends Massive records as 1 -> N with N > 10 are read as (N-1) -> N (TotalEnergies'
 scrip dividends appear as 1 -> 91.6).
 
+Dividends are checked too. A large one that traded with due bills is moved from Massive's date to
+the first trading day after payment, where the price fell (8 cases: SITE Centers 2025, VISN 2026,
+Source Capital 2016, ...; `listed_ex_date` keeps Massive's). Split ratios filed as cash are dropped
+(10, all late 2003: Claire's "$2.00" was its 2-for-1 split). On the day of a split an amount given
+per new share (about 20 cases: Avon 2004, Silgan 2017) is priced per old share.
+
 Limits: spin-offs are not adjustment events (adjusted prices drop on the spin-off date);
 non-USD dividends (0.5%, mostly CAD) are not adjusted for; old
 snapshots rarely have `type`, so the security's latest known type fills the gap; ambiguous

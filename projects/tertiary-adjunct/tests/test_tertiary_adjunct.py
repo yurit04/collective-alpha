@@ -217,3 +217,27 @@ def test_targets_cost_every_name_the_optimizer_may_hold(tmp_path, monkeypatch):
     targets, info = study.targets("long_only", "C1", on=d, holdings=held)
     assert seen["market"] == {"A", "B", "H"} and info["score"] == "C1"
     assert set(targets["security_id"]) <= {"A", "H"}
+
+
+def test_cached_steps_are_made_again_when_the_stores_were_rebuilt(tmp_path):
+    from types import SimpleNamespace
+
+    from tertiary_adjunct import Study
+
+    built = {"vinculum": "a", "risk": "a", "identity": "a"}
+
+    def study():
+        store = SimpleNamespace(coverage=lambda: pl.DataFrame({"dataset": ["identity"], "updated_at": [built["identity"]]}))
+        engine = SimpleNamespace(store=store, vinculum=SimpleNamespace(status=lambda: {"built_at": built["vinculum"]}))
+        return Study(processor=object(), engine=engine, cache=tmp_path,
+                     risk=SimpleNamespace(status=lambda: {"built_at": built["risk"]}))
+
+    first = study()
+    keys = {first._key(part="x")}
+    assert study()._key(part="x") in keys
+    for name in built:
+        built[name] = "b"
+        key = study()._key(part="x")
+        assert key not in keys
+        keys.add(key)
+    assert first._key(part="x") in keys and first.data_version["risk"] == "a"     # one Study, one version

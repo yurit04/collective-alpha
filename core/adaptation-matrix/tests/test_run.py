@@ -275,7 +275,8 @@ def test_stored_ticks_never_replace_a_day_of_the_archive(tmp_path):
 def test_stored_ticks_measure_a_day_and_may_be_measured_again(tmp_path):
     m, _ = make(tmp_path)
     m.runner._store = TickStore(tmp_path, D1, ["AAA"])
-    assert m.measure_stored(D1)["rows"]["daily"] == 1
+    rec = m.measure_stored(D1)
+    assert rec["rows"]["daily"] == 1 and rec["partial"] and not m.runner.done(D1)
     m.runner._store = TickStore(tmp_path, D1, ["AAA", "BBB"])
     assert m.measure_stored(D1)["rows"]["daily"] == 2
     with pytest.raises(NothingMeasured, match="no trades stored for 2024-01-10"):
@@ -283,6 +284,20 @@ def test_stored_ticks_measure_a_day_and_may_be_measured_again(tmp_path):
     with pytest.raises(NothingMeasured, match="not a trading day"):
         m.measure_stored(date(2024, 1, 13))
     assert m.days()["day"].to_list() == [D1]                  # a refused day leaves no record
+
+
+def test_run_measures_a_partial_day_again_but_not_a_whole_stored_one(tmp_path):
+    m, ing = make(tmp_path)
+    m.runner._store = TickStore(tmp_path, D1, ["AAA"])
+    m.measure_stored(D1)
+    assert m.days().select("current", "partial").row(0) == (False, True)
+    assert m.run(days=[D1]).done == [D1]
+    assert m.days().select("set", "current", "partial").row(0) == ("manual", True, False)
+
+    whole, ing = make(tmp_path / "whole")
+    whole.runner._store = TickStore(tmp_path, D1, None)
+    assert not whole.measure_stored(D1)["partial"]
+    assert whole.run(days=[D1]).skipped == [D1] and not ing.downloads
 
 
 def test_calibrating_a_short_archive(tmp_path, monkeypatch):

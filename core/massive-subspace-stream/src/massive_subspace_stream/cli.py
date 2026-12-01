@@ -360,14 +360,17 @@ def stream_stop() -> None:
     if not info["running"]:
         typer.echo("stream is not running")
         return
-    if _services.status("stream").get("loaded"):
-        typer.secho("Note: the launchd stream service will restart it; use `subspace service remove --only stream`.",
-                    fg=typer.colors.YELLOW)
+    # Asked only where the job is installed: Linux has no launchd.
+    loaded = _services.plist_path("stream").exists() and _services.status("stream").get("loaded")
     os.kill(info["pid"], signal.SIGTERM)
     for _ in range(60):
         time.sleep(0.5)
         if not read_status(layout)["running"]:
             typer.echo("stream stopped")
+            if loaded:      # a clean stop is not restarted (KeepAlive: SuccessfulExit false)
+                typer.secho("Note: its launchd job starts it again at the next login; `launchctl kickstart "
+                            f"gui/{os.getuid()}/{_services.LABELS['stream']}` starts it now, "
+                            "`subspace service remove --only stream` keeps it off.", fg=typer.colors.YELLOW)
             return
     fail(f"stream (pid {info['pid']}) did not stop within 30s")
 

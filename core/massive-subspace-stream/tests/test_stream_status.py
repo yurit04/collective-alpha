@@ -29,6 +29,33 @@ def test_stream_status_in_words_and_json(tmp_path):
     assert data == {"running": False, "last_status": LAST}
 
 
+def test_stream_stop_says_what_the_launchd_job_does_next(tmp_path, monkeypatch):
+    """A clean stop is not restarted before the next login. Without the job (Linux), launchd is not asked."""
+    from massive_subspace_stream import _services
+    from massive_subspace_stream._ingest import stream
+
+    states = []
+    monkeypatch.setattr(stream, "read_status", lambda layout: {"running": states.pop(0), "pid": 4711})
+    killed = []
+    monkeypatch.setattr(cli.os, "kill", lambda pid, sig: killed.append(pid))
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+    monkeypatch.setattr(_services, "AGENTS_DIR", tmp_path)
+
+    def no_launchd(*a):
+        raise AssertionError("launchd was asked")
+
+    monkeypatch.setattr(_services, "launchctl", no_launchd)
+    states[:] = [True, False]
+    r = CliRunner().invoke(cli.app, ["--data-root", str(tmp_path), "stream", "stop"])
+    assert r.exit_code == 0 and r.output.strip() == "stream stopped" and killed == [4711]
+
+    monkeypatch.setattr(_services, "status", lambda name: {"loaded": True})
+    _services.plist_path("stream").write_text("")
+    states[:] = [True, False]
+    out = CliRunner().invoke(cli.app, ["--data-root", str(tmp_path), "stream", "stop"]).output
+    assert "starts it again at the next login" in out and "launchctl kickstart gui/" in out
+
+
 def test_service_status_shows_both_jobs(tmp_path, monkeypatch):
     import plistlib
     import subprocess

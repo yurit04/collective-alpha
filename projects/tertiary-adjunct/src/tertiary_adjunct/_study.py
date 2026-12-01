@@ -8,6 +8,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -75,8 +76,16 @@ class Study:
         df.write_parquet(path)
         return df
 
+    @cached_property
+    def data_version(self) -> dict[str, Any]:
+        """When the stores the cached steps read were last built: a rebuild (corrected splits,
+        dividends, share counts) makes new cache files. Read once, so one Study is one version."""
+        built = self.engine.store.coverage().filter(pl.col("dataset").is_in(["identity", "bars_day"]))
+        return {**dict(built.select("dataset", "updated_at").sort("dataset").iter_rows()),
+                "vinculum": self.engine.vinculum.status().get("built_at"), "risk": self.risk.status().get("built_at")}
+
     def _key(self, **kw) -> str:
-        blob = json.dumps({"protocol": self.p, **kw}, sort_keys=True, default=str)
+        blob = json.dumps({"protocol": self.p, "data": self.data_version, **kw}, sort_keys=True, default=str)
         return hashlib.sha256(blob.encode()).hexdigest()[:10]
 
     # ------------------------------------------------------------------ dates and data

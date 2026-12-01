@@ -33,6 +33,7 @@ from ._measure import measure_block, second_stamped
 log = logging.getLogger("adaptation_matrix")
 
 MEASURE_VERSION = 1
+WHOLE_DAY_SHARE = 0.9   # share of the day's tickers with daily bars a whole day's ticks cover (measured: 0.99+)
 PARQUET_PER_GZ = 1.3   # converted tick Parquet relative to the downloaded .csv.gz (measured: 0.93-1.1)
 
 
@@ -165,8 +166,10 @@ class Runner:
 
     # ------------------------------------------------------------------ state
     def done(self, day: date) -> bool:
+        """Measured with this version, from the whole day's ticks (see `AdaptationMatrix.measure_stored`)."""
         rec = self.layout.read_state().get("days", {}).get(day.isoformat())
-        return bool(rec and rec.get("status") == "done" and rec.get("version") == MEASURE_VERSION)
+        return bool(rec and rec.get("status") == "done" and rec.get("version") == MEASURE_VERSION
+                    and not rec.get("partial"))
 
     def _record(self, day: date, rec: dict[str, Any]) -> None:
         state = self.layout.read_state()
@@ -247,6 +250,8 @@ class Runner:
                "rows": {name: w.rows for name, w in writers.items()}, "bytes": sizes,
                "kept_tickers": len(keep), "blocks": len(blocks), "measure_s": round(time.time() - t0, 1),
                "finished": datetime.now(UTC).isoformat(timespec="seconds")}
+        if set_name == "stored":    # may be the ticks of some tickers only
+            rec["partial"] = rec["rows"]["daily"] < WHOLE_DAY_SHARE * official.height
         rec.update(extra or {})
         self._record(day, rec)
         return rec

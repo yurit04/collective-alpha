@@ -46,7 +46,8 @@ empty span keeps the stored tables' columns):
   `Calibration`; writes `_calibration/calibration.json`
 - `run(end, sets, limit, days, on_day)` -> `RunResult`: download, measure, store, delete;
   resumable; long (ask first). `measure_stored(day)`: a day already in the Massive store
-  (never replaces a day `run` measured: FileExistsError)
+  (never replaces a day `run` measured: FileExistsError; ticks of some tickers only make a `partial`
+  day, which `run` measures again)
 - `closed()` -> str | None: why no new day can be measured (the Massive plan lacks trades or
   quotes; read from massive-subspace-stream's `Settings.plan_info`), or None. When closed, `run`
   starts nothing and says why in `RunResult.stopped`; `adapt plan` says so instead of estimating
