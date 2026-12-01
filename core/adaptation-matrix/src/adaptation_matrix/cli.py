@@ -116,7 +116,7 @@ def run(
 
 @app.command("measure-stored")
 @one_writer
-@short_errors(MassiveConfigError, FileNotFoundError)
+@short_errors(MassiveConfigError, FileNotFoundError, FileExistsError, NothingMeasured)
 def measure_stored(day: Annotated[str, typer.Argument(callback=day_option, help="Trading date YYYY-MM-DD.")]) -> None:
     """Measure a day whose full trades and quotes are already in the Massive store (no download)."""
     _file_log()

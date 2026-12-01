@@ -189,16 +189,20 @@ class AdaptationMatrix:
             raise NothingMeasured("the measured days have no mapped security (`vinculum build`)")
         days = sorted(inputs["date"].unique().to_list())
         ts = _day(test_start) or (days[-1] - timedelta(days=183))
+        if days[0] >= ts:
+            raise NothingMeasured(f"no measured day before {ts} to fit on: the measured days are {days[0]}..{days[-1]} "
+                                  "(`adapt run` measures more; `--test-start` holds out fewer)")
+        tod = days[-tod_days:]
         held = fit_spread(inputs.filter(pl.col("date") < ts))
         validation = compare(inputs, held, start=ts)
         fit = fit_spread(inputs)
         recent = date(days[-1].year - 3, days[-1].month, 1)
-        segs = tod_segments(self, days[-tod_days:])
+        segs = tod_segments(self, tod)
         cal = Calibration(spread=fit, validation=validation, close=close_table(inputs, start=recent),
                           impact=impact_table(inputs, start=recent), tod=tod_profile(segs, inputs), test_start=ts,
                           notes=[f"spread validated on {ts}..{days[-1]} with a fit on earlier days",
                                  f"close and impact from {recent}",
-                                 f"time of day from {days[-tod_days]}..{days[-1]}"])
+                                 f"time of day from {tod[0]}..{tod[-1]}"])
         if write:
             path = self.layout.root / "_calibration" / "calibration.json"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -258,14 +262,25 @@ class AdaptationMatrix:
     def measure_stored(self, day: Any) -> dict[str, Any]:
         """Measure a day whose full trades and quotes are already in massive-subspace-stream's store
         (`subspace backfill history --dataset trades|quotes` without --symbols). Nothing is
-        downloaded; a ticker-filtered stored day gives measures for those tickers only."""
+        downloaded; a ticker-filtered stored day gives measures for those tickers only, so it never
+        replaces a day that `run` measured from the whole files (FileExistsError)."""
         d = _day(day)
         store = self.runner.store
+        rec = self.layout.read_state().get("days", {}).get(d.isoformat(), {})
+        if rec.get("status") == "done" and rec.get("set") != "stored":
+            raise FileExistsError(f"{d} is in the archive already, measured from the whole files (`adapt status`); "
+                                  "stored ticks may be fewer, so they do not replace it")
+        if store.sessions(d, d).is_empty():
+            raise NothingMeasured(f"{d} is not a trading day")
         open_ns, close_ns = self.runner._session(d)
         lo = pl.lit(open_ns - 6 * 3600 * 10**9).cast(pl.Datetime("ns", "UTC"))
         hi = pl.lit(close_ns + 6 * 3600 * 10**9).cast(pl.Datetime("ns", "UTC"))
         window = pl.col("sip_timestamp").is_between(lo, hi)
         trades, quotes = store.scan("trades").filter(window), store.scan("quotes").filter(window)
+        for kind, lf in (("trades", trades), ("quotes", quotes)):
+            if lf.head(1).collect().is_empty():
+                raise NothingMeasured(f"no {kind} stored for {d} (`subspace backfill history --dataset {kind} "
+                                      f"--start {d} --end {d}` downloads a day)")
         self.layout.ensure()
         with self.layout.run_lock(f"measure stored {d}"):
             return self.runner.measure_day(d, trades, quotes, "stored")

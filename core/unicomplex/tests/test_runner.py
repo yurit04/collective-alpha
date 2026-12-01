@@ -12,7 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from unicomplex import STEPS, Runner, Settings, Step, _services
+from unicomplex import STEPS, Runner, Settings, Step, _runner, _services
 from unicomplex._checks import last_scheduled, nightly_checks
 from unicomplex._runner import StepTimeout
 
@@ -119,6 +119,20 @@ def test_missing_executable_fails_that_step(tmp_path):
     res = runner.run()
     assert res.failed == ["nanoprobe"] and res.steps[4].exit_code == 127
     assert ["queen", "build"] in fake.calls
+
+
+def test_a_program_that_cannot_be_started_fails_only_its_step(tmp_path):
+    script = tmp_path / "broken"
+    script.write_text("#!/no/such/interpreter\n")      # a virtual environment that was moved
+    script.chmod(0o755)
+    runner, fake, _, _ = make(tmp_path)
+    execute = _runner._subprocess
+    runner.execute = lambda argv, out, timeout: (execute if argv[0] == str(script) else fake)(argv, out, timeout)
+    runner.resolve = lambda name: str(script) if name == "cortical" else f"/bin/{name}"
+    res = runner.run()
+    assert res.status == "failed" and res.failed == ["edgar"] and len(res.steps) == len(STEPS)
+    assert res.steps[1].exit_code == 127 and "cannot start it" in res.steps[1].detail
+    assert runner.last()["status"] == "failed"
 
 
 def test_busy_step_is_retried_then_succeeds(tmp_path):

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import polars as pl
 import pytest
-from adaptation_matrix import AdaptationMatrix, BusyError, load_settings, schedule
+from adaptation_matrix import AdaptationMatrix, BusyError, NothingMeasured, load_settings, schedule
 from adaptation_matrix._run import PartWriter, ticker_blocks
 from adaptation_matrix._schedule import event_days
 from massive_subspace_stream import Ingestor
@@ -246,3 +246,58 @@ def test_an_empty_span_keeps_the_columns(tmp_path):
         got = read(start=D3, end=D3)
         assert got.height == 0 and got.schema == read().schema
     assert m.buckets(start=D3, end=D3).columns == m.buckets().columns
+
+
+class TickStore(FakeStore):
+    """A Massive store with one day's ticks of the tickers named."""
+
+    def __init__(self, tmp_path, day, tickers):
+        self.lf = {}
+        for kind, csv in (("trades", trades_csv(day)), ("quotes", quotes_csv(day))):
+            src = tmp_path / f"{kind}.csv.gz"
+            src.write_bytes(csv)
+            Ingestor.convert_ticks(kind, src, tmp_path / f"{kind}.parquet", tickers)
+            self.lf[kind] = pl.scan_parquet(tmp_path / f"{kind}.parquet")
+
+    def scan(self, dataset):
+        return self.lf[dataset] if dataset in self.lf else super().scan(dataset)
+
+
+def test_stored_ticks_never_replace_a_day_of_the_archive(tmp_path):
+    m, _ = make(tmp_path)
+    m.run(days=[D1])
+    m.runner._store = TickStore(tmp_path, D1, ["AAA"])
+    with pytest.raises(FileExistsError, match="in the archive already"):
+        m.measure_stored(D1)
+    assert m.daily(start=D1, end=D1).height == 3 and m.days()["set"].to_list() == ["manual"]
+
+
+def test_stored_ticks_measure_a_day_and_may_be_measured_again(tmp_path):
+    m, _ = make(tmp_path)
+    m.runner._store = TickStore(tmp_path, D1, ["AAA"])
+    assert m.measure_stored(D1)["rows"]["daily"] == 1
+    m.runner._store = TickStore(tmp_path, D1, ["AAA", "BBB"])
+    assert m.measure_stored(D1)["rows"]["daily"] == 2
+    with pytest.raises(NothingMeasured, match="no trades stored for 2024-01-10"):
+        m.measure_stored(D2)
+    with pytest.raises(NothingMeasured, match="not a trading day"):
+        m.measure_stored(date(2024, 1, 13))
+    assert m.days()["day"].to_list() == [D1]                  # a refused day leaves no record
+
+
+def test_calibrating_a_short_archive(tmp_path, monkeypatch):
+    """Fewer measured days than `tod_days` calibrate; nothing before the held-out period is a short error."""
+    from adaptation_matrix import _calibrate
+
+    m, _ = make(tmp_path)
+    m.run(days=[D1, D2])
+    inputs = pl.DataFrame({"date": [D1, D2]})
+    monkeypatch.setattr(m, "calibration_inputs", lambda *a, **k: inputs)
+    fit = _calibrate.FittedSpread(-0.4, [], 0.6, {2024: 3.0})
+    monkeypatch.setattr(_calibrate, "fit_spread", lambda d: fit)
+    for name in ("compare", "close_table", "impact_table", "tod_profile"):
+        monkeypatch.setattr(_calibrate, name, lambda *a, **k: pl.DataFrame())
+    cal = m.calibrate(test_start=D2, write=False)
+    assert cal.notes[-1] == f"time of day from {D1}..{D2}"
+    with pytest.raises(NothingMeasured, match="no measured day before"):
+        m.calibrate(write=False)                              # the default holds out the last six months

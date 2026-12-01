@@ -48,7 +48,7 @@ Invariants:
 - A step is the package's own CLI run as a subprocess; never call another package's build or
   sync in-process, and never reimplement one here. A new nightly job = one `Step` in `STEPS`
   (and its package as a dependency).
-- Steps run strictly one after another; a failed step never stops the later ones. Only a step's
+- Steps run strictly one after another; a failed step (or one that cannot be started) never stops the later ones. Only a step's
   `busy_exit` code (2 for every step) is retried: another job holds that package's writer lock.
 - A step's output is read to its end, as UTF-8 with replacements, even when it cannot be logged.
 - A step runs in its own process group; past its time limit (or when the run is interrupted)

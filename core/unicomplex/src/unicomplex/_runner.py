@@ -520,6 +520,9 @@ class Runner:
             except StepTimeout as exc:
                 r.status, r.exit_code, r.detail = "timeout", exc.exit_code, str(exc)
                 break
+            except OSError as exc:      # it could not be started (its interpreter moved, no processes left)
+                r.status, r.exit_code, r.detail = "failed", EXIT_NOT_FOUND, f"cannot start it: {exc}"
+                break
             r.exit_code = code
             if step.busy_exit is None or code != step.busy_exit:
                 break
