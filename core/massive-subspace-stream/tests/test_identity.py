@@ -391,6 +391,8 @@ def test_a_dividend_with_due_bills_goes_ex_after_its_pay_date():
     assert ex(row, {**flat, D(2025, 8, 15): 30.0, D(2025, 8, 29): 12.28, D(2025, 9, 2): 9.0}) == [D(2025, 8, 15)]
     assert ex(row, flat) == [D(2025, 8, 15)]                                       # not paid yet
     assert ex(row, {**flat, D(2025, 9, 2): 9.0}, [(D(2025, 8, 20), 1.0, 2.0)]) == [D(2025, 8, 15)]
+    both = [*row, (D(2025, 9, 2), D(2025, 8, 29), 3.25, "special")]                # also listed on the real date
+    assert ex(both, {**flat, D(2025, 9, 2): 9.0}) == [D(2025, 9, 2)]
     small = [(D(2025, 8, 15), D(2025, 8, 29), 1.0, "special")]
     assert ex(small, {**flat, D(2025, 9, 2): 11.3}) == [D(2025, 8, 15)]
 
