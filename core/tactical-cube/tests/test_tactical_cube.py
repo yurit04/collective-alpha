@@ -273,3 +273,101 @@ def test_cube_borrow_only_on_overnight_shorts():
     assert bt.daily["borrow"][0] == pytest.approx(value * 0.03 / 252)          # hard to borrow: SI 50% of float
     flat = cube.run(targets=tgt(D1, [(1, "A", -1.0)]).with_columns(date=pl.lit(D1)), start=D1, end=D2)
     assert (flat.daily["borrow"] == 0).all()
+
+
+# ---------------------------------------------------------------------------- idle days, splits, borrow
+def _days(*ds):
+    return {d: (PRICES, {"A": (100.0, 106.0, 99.0), "B": (50.0, 50.0, 50.0)}) for d in ds}
+
+
+def test_days_without_a_trade_return_zero_and_count():
+    """A day without targets was left out of `daily`, so Sharpe and annual returns were computed
+    over the trading days alone."""
+    cube = Cube(probe=FakeProbe(_days(D1, D2, D3)), vinculum=FakeVinculum())
+
+    def second_day_only(day, b):
+        return tgt(day, [(1, "A", 1.0)]) if day == D2 else None
+
+    bt = cube.run(second_day_only, D1, D3, tickers=["A"], costs=NO_INTRADAY_COSTS, check_lookahead=0)
+    assert bt.daily["date"].to_list() == [D1, D2, D3]
+    assert bt.daily["net"].to_list() == pytest.approx([0.0, (106.0 - 101.9) / 101.0, 0.0])
+    assert bt.daily["fills"].to_list() == [0, 2, 0] and bt.daily["rebalances"].to_list() == [0, 1, 0]
+    assert bt.daily["nav"].to_list()[0] == 1.0 and bt.daily.null_count().sum_horizontal().item() == 0
+    assert bt.summary().filter(pl.col("series") == "net")["years"][0] == round(3 / 252, 2)
+    with pytest.raises(ValueError, match="nothing traded"):
+        cube.run(lambda day, b: None, D1, D3, tickers=["A"])
+
+
+def test_days_outside_the_data_are_not_part_of_the_test():
+    """Sessions without any bar before the first or after the last day with data (minute bars
+    start in 2003, the last day is not posted) are no zero-return days; one in between is."""
+    D0, D4 = date(2024, 2, 29), date(2024, 3, 8)
+    empty = {d: ({}, {"A": (100.0, 106.0, 99.0)}) for d in (D0, D2, D4)}
+
+    class Probe(FakeProbe):
+        def days(self, start, end, tickers=None, **_):
+            for d in sorted(self.d):
+                if start <= d <= end:
+                    yield d, make_bars(d, self.d[d][0]) if self.d[d][0] else make_bars(d, PRICES).clear()
+
+    cube = Cube(probe=Probe({**_days(D1, D3), **empty}), vinculum=FakeVinculum())
+    t = pl.concat([tgt(d, [(1, "A", 1.0)]).with_columns(date=pl.lit(d)) for d in (D1, D3)])
+    bt = cube.run(targets=t, start=D0, end=D4, costs=NO_INTRADAY_COSTS)
+    assert bt.daily["date"].to_list() == [D1, D2, D3]
+
+
+def test_results_without_fills_have_their_columns():
+    cube = Cube(probe=FakeProbe(_days(D1)), vinculum=FakeVinculum())
+    late = tgt(D1, [(N - 1, "A", 1.0)]).with_columns(date=pl.lit(D1))            # no bar left to fill in
+    none = cube.run(targets=late, costs=NO_INTRADAY_COSTS)
+    full = cube.run(targets=tgt(D1, [(1, "A", 1.0)]).with_columns(date=pl.lit(D1)), costs=NO_INTRADAY_COSTS)
+    assert none.fills.is_empty() and set(none.fills.columns) == set(full.fills.columns)
+    for name in ("unfilled", "by_security", "bars"):
+        assert set(getattr(none, name).columns) == set(getattr(full, name).columns), name
+    assert none.round_trips().columns == full.round_trips().columns and none.round_trips().is_empty()
+    assert none.fill_stats().columns == full.fill_stats().columns
+
+
+def test_an_opening_order_for_a_new_name_follows_a_split():
+    """Only names already held were put on the next day's share basis: an order for a new name
+    decided before a 10:1 split bought a tenth of it."""
+    r1 = simulate_day(D1, make_bars(D1, PRICES), tgt(D1, [(2, "A", 1.0)], auction="open"), AUX, flat_by=None)
+    assert r1.carry.is_empty() and r1.pending["units"][0] == pytest.approx(1 / 102.0)
+    aux2 = make_aux({"A": (10.3, 10.4, 10.6)})                                   # 106 close -> 10.6 after 10:1
+    r2 = simulate_day(D2, make_bars(D2, {"A": [10.4] * N}), tgt(D2, []), aux2, carry=r1.carry, pending=r1.pending,
+                      flat_by=None)
+    buy = r2.fills.row(0, named=True)
+    assert buy["units"] == pytest.approx(10 / 102.0) and buy["decision_price"] == pytest.approx(10.2)
+    assert buy["units"] * buy["price"] == pytest.approx(10 * 10.3 / 102.0)       # the whole position
+
+
+def test_borrow_uses_the_short_interest_report_in_force():
+    """Reports were read from the first short's date on, so the report published days before it
+    (the one in force) was never seen and a hard-to-borrow short paid the general rate."""
+    asked = {}
+
+    class Vin:
+        def short_interest(self, ids, start, end, by="security"):
+            asked["start"] = start
+            df = pl.DataFrame({"security_id": ["A"], "published_date": [D1 - timedelta(days=10)], "si_pct_float": [0.5]})
+            return df.filter(pl.col("published_date").is_between(start, end))
+
+    days = {D1: (PRICES, {"A": (100.0, 106.0, 99.0)}), D2: (PRICES, {"A": (106.0, 106.0, 106.0)})}
+    t = tgt(D1, [(2, "A", -1.0)], auction="close").with_columns(date=pl.lit(D1))
+    bt = Cube(probe=FakeProbe(days), vinculum=Vin()).run(
+        targets=t, start=D1, end=D2, flat_by=None,
+        costs=IntradayCosts(base=CostModel(spread=0.0, commission_bps=0.0, borrow_bps=25, htb_bps=300)))
+    assert bt.daily["borrow"][0] == pytest.approx(106.0 / 102.0 * 0.03 / 252) and asked["start"] < D1
+
+
+def test_comma_separated_tickers_are_several_names():
+    seen = []
+
+    class Probe(FakeProbe):
+        def days(self, start, end, tickers=None, **k):
+            seen.append(tickers)
+            yield from super().days(start, end, tickers, **k)
+
+    cube = Cube(probe=Probe(_days(D1)), vinculum=FakeVinculum())
+    cube.run(lambda d, b: tgt(d, [(1, "A", 1.0)]), D1, tickers="A, B", costs=NO_INTRADAY_COSTS, check_lookahead=0)
+    assert seen[0] == ["A", "B"]

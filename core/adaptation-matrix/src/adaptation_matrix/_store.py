@@ -10,7 +10,7 @@ import polars as pl
 from massive_subspace_stream import ticker_list
 
 from ._config import Settings, load_settings
-from ._layout import Layout
+from ._layout import Layout, NothingMeasured
 from ._run import MEASURE_VERSION, Runner, RunResult
 from ._schedule import FIRST_TICK_DAY, schedule
 
@@ -154,11 +154,13 @@ class AdaptationMatrix:
         cache = self.layout.root / "_calibration" / "inputs.parquet"
         if days is None and cache.exists() and not refresh:
             return pl.read_parquet(cache)
+        want = ([_day(d) for d in days] if days is not None
+                else self.days().filter(pl.col("status") == "done")["day"].to_list())
+        if not want:
+            raise NothingMeasured("no measured day to calibrate on (`adapt status`; `adapt run` measures)")
         if engine is None:
             from unimatrix_zero import Engine
             engine = Engine(store=self.runner.store)
-        want = ([_day(d) for d in days] if days is not None
-                else self.days().filter(pl.col("status") == "done")["day"].to_list())
         out = build_inputs(self, engine, want, store=self.runner.store)
         if days is None and out.height:
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -183,6 +185,8 @@ class AdaptationMatrix:
             tod_segments,
         )
         inputs = self.calibration_inputs(engine, refresh=refresh)
+        if inputs.is_empty():
+            raise NothingMeasured("the measured days have no mapped security (`vinculum build`)")
         days = sorted(inputs["date"].unique().to_list())
         ts = _day(test_start) or (days[-1] - timedelta(days=183))
         held = fit_spread(inputs.filter(pl.col("date") < ts))

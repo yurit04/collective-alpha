@@ -6,7 +6,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import polars as pl
@@ -16,7 +16,7 @@ from unimatrix_zero import summary as _summary
 from ._aux import AuxCache
 from ._costs import IntradayCosts
 from ._lookahead import check_lookahead as _check
-from ._sim import CARRY_SCHEMA, PENDING_SCHEMA, simulate_day
+from ._sim import CARRY_SCHEMA, FILLS_SCHEMA, PENDING_SCHEMA, UNFILLED_SCHEMA, simulate_day
 
 log = logging.getLogger("tactical_cube")
 Strategy = Callable[[date, pl.DataFrame], pl.DataFrame | None]
@@ -98,8 +98,6 @@ class IntradayBacktest:
         """Per security and day it traded: gross P&L, costs, net, first and last fill, minutes
         between them (a round trip when the strategy is flat at the close)."""
         f = self.fills
-        if f.is_empty():
-            return pl.DataFrame()
         per = f.group_by("date", "security_id").agg(
             pl.col("ticker").first(), pl.len().alias("fills"), pl.col("cost").sum(),
             pl.col("fill_time").min().alias("first_fill"), pl.col("fill_time").max().alias("last_fill"),
@@ -113,13 +111,24 @@ class IntradayBacktest:
     def fill_stats(self) -> pl.DataFrame:
         """By fill kind: count, mean costs and slippage (bp per unit traded), participation, waits."""
         f = self.fills
-        if f.is_empty():
-            return pl.DataFrame()
         return (f.group_by("kind").agg(
             pl.len().alias("fills"), pl.col("spread_bps").mean(), pl.col("impact_bps").mean(),
             pl.col("commission_bps").mean(), pl.col("slippage_bps").mean(),
             pl.col("participation").mean(), pl.col("participation").max().alias("max_participation"),
             pl.col("wait_bars").mean()).sort("kind"))
+
+
+FILLS_EMPTY = pl.DataFrame(schema={**FILLS_SCHEMA, "date": pl.Date, "ticker": pl.String, "adv": pl.Float64,
+                                   "vol": pl.Float64})
+UNFILLED_EMPTY = pl.DataFrame(schema={**UNFILLED_SCHEMA, "date": pl.Date})
+BY_SECURITY_EMPTY = pl.DataFrame(schema={"security_id": pl.String, "pnl": pl.Float64, "date": pl.Date,
+                                         "ticker": pl.String})
+
+
+def _idle(day: date) -> dict:
+    """The daily row of a day without positions, orders or targets."""
+    return {"date": day, **dict.fromkeys(("gross", "long", "short", "turnover", "gross_exposure", "net_exposure",
+                                          "max_gross", "overnight_gross"), 0.0), "fills": 0, "rebalances": 0}
 
 
 class Cube:
@@ -177,7 +186,8 @@ class Cube:
         costs = costs or IntradayCosts()
         capital = float(costs.aum or 1.0)
         cap = participation if costs.aum else None
-        ids = None if tickers is None else ([tickers] if isinstance(tickers, str) else list(tickers))
+        ids = None if tickers is None else ([t.strip() for t in tickers.split(",")] if isinstance(tickers, str)
+                                             else list(tickers))
         by_date: dict[date, pl.DataFrame] = {}
         if targets is not None:
             if "date" not in targets.columns:
@@ -194,6 +204,8 @@ class Cube:
         carry = pl.DataFrame(schema=CARRY_SCHEMA)
         pending = pl.DataFrame(schema=PENDING_SCHEMA)
         rows, bars_out, fills_out, unfilled_out, sec_out, carry_out, mkt = [], [], [], [], [], [], []
+        traded = False
+        gap: list[date] = []     # idle days without bars: kept only between days with data
         warns: list[str] = []
         checked = 0
         for d, bars in self.probe.days(start, end, tickers=ids, top=top, size=size, freq=freq, fill="grid",
@@ -211,7 +223,17 @@ class Cube:
             else:
                 t = by_date.get(d, _targets(None))
             if not t.height and not carry.height and not pending.height:
+                # Nothing held and nothing to do: the day returned 0. Days without any bar
+                # before the first or after the last day with data are not part of the test.
+                if not bars.height:
+                    gap += [d] if rows else []
+                    continue
+                rows += [_idle(g) for g in [*gap, d]]
+                gap = []
                 continue
+            traded = True
+            rows += [_idle(g) for g in gap]
+            gap = []
             r = simulate_day(d, bars, t, a, carry, pending, capital=capital, lag=lag, fill=fill, flat_by=flat_by,
                              participation=cap, moc_cutoff=moc_cutoff)
             carry, pending = r.carry, r.pending
@@ -227,19 +249,16 @@ class Cube:
             if carry.height:
                 carry_out.append(carry.with_columns(date=pl.lit(d)))
             warns += [f"{d}: {w}" for w in r.warnings]
-        if not rows:
+        if not traded:
             raise ValueError("nothing traded: no targets in the period")
         daily = pl.DataFrame(rows).sort("date")
-        fills = pl.concat(fills_out, how="diagonal_relaxed") if fills_out else pl.DataFrame()
-        if fills.height:
-            fills = costs.apply(fills, capital).with_columns(
-                slippage_bps=(pl.col("units").sign() * (pl.col("price") / pl.col("decision_price") - 1) * 1e4),
-                participation=pl.when(pl.col("bar_dollar_volume") > 0)
-                .then((pl.col("units") * pl.col("price")).abs() / pl.col("bar_dollar_volume")))
-            per_day = fills.group_by("date").agg(pl.col("cost").sum())
-            daily = daily.join(per_day, on="date", how="left").with_columns(pl.col("cost").fill_null(0.0))
-        else:
-            daily = daily.with_columns(cost=pl.lit(0.0))
+        fills = pl.concat([FILLS_EMPTY, *fills_out], how="diagonal_relaxed")
+        fills = costs.apply(fills, capital).with_columns(
+            slippage_bps=(pl.col("units").sign() * (pl.col("price") / pl.col("decision_price") - 1) * 1e4),
+            participation=pl.when(pl.col("bar_dollar_volume") > 0)
+            .then((pl.col("units") * pl.col("price")).abs() / pl.col("bar_dollar_volume")))
+        per_day = fills.group_by("date").agg(pl.col("cost").sum())
+        daily = daily.join(per_day, on="date", how="left").with_columns(pl.col("cost").fill_null(0.0))
         daily = daily.join(self._borrow(carry_out, costs, capital, warns), on="date", how="left") \
             .with_columns(pl.col("borrow").fill_null(0.0))
         daily = (daily.with_columns(net=pl.col("gross") - pl.col("cost") - pl.col("borrow"))
@@ -251,9 +270,8 @@ class Cube:
                     "seconds": round(time.time() - t0, 1), "lookahead_checked_days": checked}
         log.info("%s days, %s fills, %.1fs", daily.height, fills.height, settings["seconds"])
         return IntradayBacktest(
-            daily=daily, bars=pl.concat(bars_out) if bars_out else pl.DataFrame(), fills=fills,
-            unfilled=pl.concat(unfilled_out) if unfilled_out else pl.DataFrame(),
-            by_security=pl.concat(sec_out) if sec_out else pl.DataFrame(),
+            daily=daily, bars=pl.concat(bars_out), fills=fills,
+            unfilled=pl.concat([UNFILLED_EMPTY, *unfilled_out]), by_security=pl.concat([BY_SECURITY_EMPTY, *sec_out]),
             market=pl.DataFrame(mkt, schema={"date": pl.Date, "ret": pl.Float64}).drop_nulls() if mkt else None,
             settings=settings, warnings=warns)
 
@@ -269,7 +287,8 @@ class Cube:
             return empty
         shorts = shorts.with_columns(value=(pl.col("units") * pl.col("last_close")).abs() / capital).sort("date")
         try:
-            si = (self.vinculum.short_interest(shorts["security_id"].unique().to_list(), shorts["date"].min(),
+            si = (self.vinculum.short_interest(shorts["security_id"].unique().to_list(),
+                                               shorts["date"].min() - timedelta(days=60),     # the report in force
                                                shorts["date"].max(), by="security")
                   .select("security_id", pl.col("published_date").alias("date"), "si_pct_float").sort("date"))
             shorts = shorts.join_asof(si, on="date", by="security_id", strategy="backward", tolerance="35d",

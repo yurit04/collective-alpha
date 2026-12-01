@@ -52,7 +52,8 @@ class Backtest:
     spread_bps and impact_bps (per unit traded), adv, vol. cost_warnings: the trades whose cost
     per unit traded is above CostModel.warn_bps. data_warnings: days a held security's price
     fell like a split the data lacks (vinculum's suspect_splits: the P&L that day is suspect).
-    weights: the targets as traded (execution date `date`, signal date `signal_date`)."""
+    weights: the targets as traded (execution date `date`, signal date `signal_date`; a flat date
+    has no rows). settings["rebalances"] counts every rebalance, flat ones included."""
 
     daily: pl.DataFrame
     trades: pl.DataFrame
@@ -63,7 +64,7 @@ class Backtest:
     data_warnings: pl.DataFrame | None = None   # held through a day that looks like a missing split
 
     def summary(self) -> pl.DataFrame:
-        return summary(self.daily, self.market, self.weights["date"].n_unique())
+        return summary(self.daily, self.market, self.settings.get("rebalances") or self.weights["date"].n_unique())
 
     def by_year(self) -> pl.DataFrame:
         return by_year(self.daily)
@@ -194,37 +195,46 @@ class Engine:
     def run(self, weights: pl.DataFrame, start: Any = None, end: Any = None, lag: int = 1,
             costs: CostModel | None = None, delisting: str = "shumway", min_price: float | None = None,
             min_dollar_volume: float | None = None, market: str | None = "SPY") -> Backtest:
-        """Simulate `weights` (date, security_id, weight; date = signal date)."""
+        """Simulate `weights` (date, security_id, weight; date = signal date). Every date in
+        `weights` is a rebalance to that date's whole book: a date whose weights are all 0, or
+        whose names the tradability rules all drop, goes to cash until the next date (a null
+        weight is no row)."""
         costs = costs or CostModel()
         if lag < 0:
             raise ValueError("lag must be >= 0")
-        w = weights.filter(pl.col("weight") != 0)
+        w = weights.filter(pl.col("weight").is_not_null())
         s, e = _day(start), _day(end)
         if s:
             w = w.filter(pl.col("date") >= s)
         if e:
             w = w.filter(pl.col("date") <= e)
+        signals = sorted(w["date"].unique().to_list())     # flat dates included
+        w = w.filter(pl.col("weight") != 0)
         if w.is_empty():
             raise ValueError("no weights in the period")
         links = self.links()
         w = relabel(w, links)                      # a predecessor's rows count as the successor's
         w = w.group_by("date", "security_id").agg(pl.col("weight").sum(), *[pl.col(c).first() for c in w.columns
                                                                             if c not in ("date", "security_id", "weight")])
-        first = w["date"].min()
+        first = signals[0]
         r = self.returns(w["security_id"].unique().to_list(), first - GRACE, e, delisting)
         cal = sorted(r["date"].unique().to_list())
         if not cal:
             raise ValueError("no returns for these securities")
-        exec_map = self.execution_dates(sorted(w["date"].unique().to_list()), cal, lag)
+        exec_map = self.execution_dates(signals, cal, lag)
         w = (w.rename({"date": "signal_date"})
              .with_columns(pl.col("signal_date").replace_strict(exec_map, default=None, return_dtype=pl.Date).alias("date"))
              .filter(pl.col("date").is_not_null()))
         w = self._filter(w, r, min_price, min_dollar_volume)
         w, untradable = self._tradable(w, r)
-        # Several signal dates on one execution date: the latest wins.
-        latest = w.group_by("date").agg(pl.col("signal_date").max())
-        w = w.join(latest, on=["date", "signal_date"]).sort("date", "security_id")
-        execs = sorted(w["date"].unique().to_list())
+        # Several signal dates on one execution date: the latest wins (a flat one too).
+        latest = {ex: sig for sig, ex in sorted(exec_map.items())}
+        w = w.join(pl.DataFrame({"date": list(latest), "signal_date": list(latest.values())},
+                                schema={"date": pl.Date, "signal_date": w.schema["signal_date"]}),
+                   on=["date", "signal_date"]).sort("date", "security_id")
+        execs = sorted(latest)
+        if not execs:
+            raise ValueError("no execution date in the data for these weights")
         # Borrow rates for short positions.
         shorts = w.filter(pl.col("weight") < 0).select("security_id", "date").unique()
         borrow = self._borrow(shorts, costs)
@@ -239,7 +249,7 @@ class Engine:
         nav = 1.0
         for k, ex in enumerate(execs):
             nxt = execs[k + 1] if k + 1 < len(execs) else cal[-1]
-            target = targets[(ex,)].select("security_id", pl.col("weight").alias("target"))
+            target = targets.get((ex,), w.clear()).select("security_id", pl.col("weight").alias("target"))
             # ---- rebalance at ex: from drifted weights to targets
             t = target.join(drift, on="security_id", how="full", coalesce=True).with_columns(
                 pl.col("target").fill_null(0), pl.col("drift").fill_null(0), pl.col("cash").fill_null(False))
@@ -299,8 +309,10 @@ class Engine:
                                    "net_exposure").with_columns(pl.lit(0.0).alias("cost"), pl.lit(0.0).alias("turnover"))
                 nav_start = nav * (1 - cost)
                 nav = nav_start * end_x
-            else:
-                period = None
+            else:       # in cash (or no day left): days without a position return 0
+                period = pl.DataFrame({"date": days, **{c: [0.0] * len(days) for c in (
+                    "gross", "long", "short", "borrow", "gross_b", "gross_exposure", "net_exposure", "cost",
+                    "turnover")}}, schema_overrides={"date": pl.Date}) if days else None
                 end = pl.DataFrame(schema={"security_id": pl.String, "drift": pl.Float64, "cash": pl.Boolean})
                 nav_start = nav * (1 - cost)
                 nav = nav_start
@@ -321,25 +333,24 @@ class Engine:
                 mk = self.market(daily["date"].min(), daily["date"].max(), market)
             except Exception:  # noqa: BLE001 - a missing proxy only drops beta/alpha
                 mk = None
-        settings = {"lag": lag, "delisting": delisting, "costs": costs, "min_price": min_price,
+        settings = {"rebalances": len(execs), "lag": lag, "delisting": delisting, "costs": costs, "min_price": min_price,
                     "min_dollar_volume": min_dollar_volume, "untradable_dropped": untradable}
-        trades = pl.concat(trades_out) if trades_out else pl.DataFrame()
-        if trades.height and "ticker" in w.columns:
+        trades = pl.concat(trades_out)
+        if "ticker" in w.columns:
             names = w.sort("date").group_by("security_id").agg(pl.col("ticker").drop_nulls().last())
             trades = trades.join(names, on="security_id", how="left")
-        elif trades.height:
+        else:
             trades = trades.with_columns(pl.lit(None, pl.String).alias("ticker"))
-        if trades.height:
-            trades = trades.select("date", "security_id", "ticker", "before", "after", "cost", "spread_bps",
-                                   "impact_bps", "adv", "vol")
+        trades = trades.select("date", "security_id", "ticker", "before", "after", "cost", "spread_bps",
+                               "impact_bps", "adv", "vol")
         flagged = self._cost_warnings(trades, costs)
-        suspect = self._data_warnings(w, links, daily["date"].min(), daily["date"].max())
+        suspect = self._data_warnings(w, execs, links, daily["date"].min(), daily["date"].max())
         return Backtest(daily=daily.select("date", "gross", "net", "long", "short", "borrow", "cost", "turnover",
                                            "gross_exposure", "net_exposure", "nav"),
                         trades=trades, weights=w, market=mk, settings=settings, cost_warnings=flagged,
                         data_warnings=suspect)
 
-    def _data_warnings(self, w: pl.DataFrame, links: pl.DataFrame, start: date, end: date) -> pl.DataFrame | None:
+    def _data_warnings(self, w: pl.DataFrame, execs: list[date], links: pl.DataFrame, start: date, end: date) -> pl.DataFrame | None:
         """Days a held security fell like a split the data lacks (vinculum.suspect_splits, top
         3000): warned once and listed, never changed. Held = in the targets of the last
         rebalance before that day."""
@@ -350,7 +361,7 @@ class Engine:
         if s.is_empty():
             return None
         s = relabel(s, links) if links is not None and links.height else s
-        rebal = w.select(pl.col("date").alias("__ex")).unique().sort("__ex")
+        rebal = pl.DataFrame({"__ex": execs}, schema={"__ex": pl.Date})
         s = (s.with_columns((pl.col("date") - pl.duration(days=1)).alias("__d")).sort("__d")
              .join_asof(rebal, left_on="__d", right_on="__ex", strategy="backward", check_sortedness=False))
         held = (s.join(w.select(pl.col("date").alias("__ex"), "security_id", "weight"), on=["__ex", "security_id"])

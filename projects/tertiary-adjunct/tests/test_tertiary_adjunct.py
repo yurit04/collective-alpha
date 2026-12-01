@@ -145,7 +145,8 @@ def test_round_to_shares():
     assert got["E"]["shares"] == 1                              # $1,000 / $700 rounds to 1
     lo = pl.DataFrame({"date": [d] * 2, "security_id": ["A", "B"], "weight": [0.6, 0.6]})
     out = round_to_shares(lo, px, 100_000, max_weight=1.0, min_position=250, min_shares_at_max=1, long_only=True)
-    assert out["weight"].sum() == pytest.approx(1.0)
+    assert out["weight"].sum() == pytest.approx(1.0, abs=1e-3) and out["weight"].sum() <= 1
+    assert (out["shares"] * out["price"] / 100_000 == out["weight"]).all()   # what is bought is what is held
 
 
 def test_ib_commission():

@@ -15,7 +15,7 @@ folder. Design: docs/decisions/0016-adaptation-matrix.md, 0017-cost-calibration.
 | `load_settings(config_file=None, **overrides)` / `Settings` | data_root (`ADAPTATION_DATA_ROOT`), max_store_gb (480), disk_margin_gb (50), keep_top (1000), keep_etfs (100), recent_months (6), chunk_quotes |
 | `measure_block(trades, quotes, open_ns, close_ns, interp, keep, official)` -> `DayBlock(minute, daily, trades)` | the measures for tick frames in massive-subspace-stream's schema (pure; used by the run and tests) |
 | `schedule(sessions, end, recent_months)` | the day plan as a frame (day, set, priority) |
-| `MEASURE_VERSION`, `RunResult`, `ConfigError`, `BusyError` | measure version stored per day / run summary / errors |
+| `MEASURE_VERSION`, `RunResult`, `ConfigError`, `BusyError`, `NothingMeasured` (calibrating without a measured day) | measure version stored per day / run summary / errors |
 | `Calibration`, `FittedSpread` | what `calibrate()` returns: `spread` (FittedSpread: adv_slope, vol_slope, knots, levels by year, `predict(adv, vol, year)`), `validation` (held-out period by ADV bucket, against the former volume rule), `close`, `impact`, `tod` (multiplier by segment start), `tod_pairs()` (tactical-cube's `tod`), `to_json()` |
 
 `AdaptationMatrix` methods (reads take `backend="polars"|"pandas"`, `by="ticker"|"security"`, `lazy`; an

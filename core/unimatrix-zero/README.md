@@ -58,6 +58,9 @@ capital). Each returns date, security_id, weight, sector, issuer_market_cap.
   Positions then drift with returns; at the next execution date the book trades from drifted to
   target weights.
 - **Turnover** is two-sided, as a multiple of capital, and includes the initial build-up.
+- **Flat dates.** Every signal date is a rebalance: weights of 0, or a date whose names are all
+  dropped, is cash until the next one (zero-return days in `daily`). To hold through a date, give
+  no weights for it.
 - **Untradable targets:** a name with no bar on its execution date is dropped and its leg
   rescaled. These are mostly completed acquisitions between the signal and the trade, such as
   Broadcom Corp in February 2016; the count is in `settings["untradable_dropped"]`.

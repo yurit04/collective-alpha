@@ -204,7 +204,7 @@ class Study:
         px = self.prices(ids, d, d)
         sh = self.p["shares"]
         out = round_to_shares(w, px, cap, self.p[form]["max_weight"], sh["min_position"], sh["min_shares_at_max"],
-                              form == "long_only")
+                              form == "long_only").filter(pl.col("shares") != 0)
         tick = sc.filter(pl.col("date") == d).select("security_id", "ticker")
         out = (out.join(tick, on="security_id", how="left")
                .select("date", "security_id", "ticker", "weight", "shares", "price").sort("weight", descending=True))

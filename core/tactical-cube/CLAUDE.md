@@ -48,6 +48,10 @@ Invariants:
   output reads like unimatrix-zero's and its `summary`/`by_year` apply.
 - Impact and the commission minimum are per order (date, security, kind, decision_time, side):
   splitting an order across bars never makes it cheaper.
+- Every session of the period is a row of `daily`, a zero row when nothing is targeted, held or
+  pending (decision 0020).
+- An order carried overnight is restated across a split (held names through their position, others
+  through `pending.last_close / prev_close`); `decision_price` is in the fill day's shares.
 - adv/vol come from earlier days only (shifted one day). Borrow is charged only on shorts held
   overnight, at the vinculum short-interest rate known that day (GC rate otherwise).
 - Buy-and-hold through MOC orders sized at the official close matches unimatrix-zero

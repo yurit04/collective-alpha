@@ -40,6 +40,12 @@ Invariants:
 - Delisted positions are cash after their delisting row; closing them costs nothing.
 - A daily return above +300% is a data break (return 0, `break` set), never P&L.
 - A target with no bar on its execution date is dropped (leg rescaled), never "bought".
+- Every signal date is a rebalance: zero weights, or a date whose names are all dropped, is cash
+  until the next date (decision 0020). Null weights are dropped. Two dates with one execution
+  date: the later one. `settings["rebalances"]` counts them.
+- Drawdowns start from 1 (the capital), not from the first day's value.
+- `round_to_shares`: whole shares; weight == shares x price / capital; a date with nothing left
+  keeps one 0 row. `with_commission` recompounds `nav`.
 - `min_price` / `min_dollar_volume` are tradability rules (mandates, capacity), off by default.
   Never use them to hide data errors: those surface in `cost_warnings` / `data_warnings` and
   belong to vinculum.

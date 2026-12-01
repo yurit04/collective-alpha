@@ -241,3 +241,30 @@ def test_row_order_of_joins_and_tables_does_not_matter(setup, monkeypatch):
     w0 = pl.DataFrame({"security_id": ["S077", "S003"], "weight": [0.6, 0.4]})
     sol = Optimizer(shuffled, CostModel(), c).solve(_at(alpha), M, w0, market)
     assert dict(sol.weights.iter_rows()) == pytest.approx({"S077": 0.6, "S003": 0.4})
+
+
+def test_build_without_an_execution_date_says_so(setup):
+    rm, alpha, _, rets = setup
+    last = rets["date"].max()
+    a = alpha.filter(pl.col("date") == alpha["date"].max()).with_columns(pl.lit(last).alias("date"))
+    with pytest.raises(ValueError, match="no alpha date has an execution date"):
+        Portfolio(Optimizer(rm, CostModel(), Constraints()), engine=FakeEngine(rets)).build(a)
+
+
+def test_a_rebalance_into_nothing_is_a_zero_target_not_a_missing_date(setup, monkeypatch):
+    """Without a row the engine would keep the old book while the rebalancer counts it as cash."""
+    rm, alpha, _, rets = setup
+    opt = Optimizer(rm, CostModel(), Constraints(target_vol=0.02))
+    real, seen = opt.solve, []
+
+    def solve(*args, **kw):
+        sol = real(*args, **kw)
+        seen.append(args[1])
+        if len(seen) == 2:
+            sol.weights = sol.weights.clear()
+        return sol
+
+    monkeypatch.setattr(opt, "solve", solve)
+    w, diag = Portfolio(opt, engine=FakeEngine(rets)).build(alpha, start="2020-03-31")
+    second = w.filter(pl.col("date") == seen[1])
+    assert second["weight"].to_list() == [0.0] and w["date"].n_unique() == diag.height

@@ -22,7 +22,7 @@ from ocular_implant import (
 )
 
 from ._config import ConfigError, Settings, load_settings
-from ._layout import BusyError, Layout
+from ._layout import BusyError, Layout, NothingMeasured
 
 app = typer.Typer(help="adaptation-matrix: transaction costs measured from trades and quotes.",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -128,7 +128,10 @@ def calibrate(test_start: Annotated[str | None, typer.Option(callback=day_option
               ) -> None:
     """Fit the cost models on the measured days and print them (decision 0017): the spread formula
     and its out-of-sample check, the close, impact by size and the time-of-day profile."""
-    cal = _matrix().calibrate(test_start=test_start, refresh=refresh)
+    try:
+        cal = _matrix().calibrate(test_start=test_start, refresh=refresh)
+    except NothingMeasured as exc:
+        fail(str(exc))
     typer.echo(_calibration_text(cal, terminal_width()))
 
 

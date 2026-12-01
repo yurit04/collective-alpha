@@ -338,3 +338,125 @@ def test_round_to_shares_and_ib_commission():
     c = ib_commission(t, daily, px2, 100_000)
     assert c["orders"][0] == 3 and c["commission"][0] == pytest.approx(0.35 + 0.35 + 0.10)
     assert with_commission(daily, c)["net"][0] == pytest.approx(0.001 - 0.80 / 100_000)
+
+
+# ---------------------------------------------------------------- flat dates
+def test_a_date_with_zero_weights_goes_to_cash(eng):
+    """Zero-weight rows were dropped first, so a date that said "flat" kept the old book."""
+    w = weights([(D(2024, 1, 31), "A", 1.0), (D(2024, 2, 15), "A", 0.0), (D(2024, 2, 29), "A", 1.0)])
+    bt = eng.run(w, costs=CostModel(commission_bps=10, spread=0, spread_floor_bps=0), lag=0, market=None)
+    d = bt.daily
+    flat = d.filter(pl.col("date").is_between(D(2024, 2, 16), D(2024, 2, 29)))
+    assert flat.height == len([x for x in CAL if D(2024, 2, 15) < x <= D(2024, 2, 29)])   # every day is there
+    assert (flat["gross"] == 0).all() and flat.filter(pl.col("date") < D(2024, 2, 29))["gross_exposure"].to_list() == \
+        [0.0] * (flat.height - 1)
+    out = d.filter(pl.col("date") == D(2024, 2, 15)).row(0, named=True)
+    assert out["turnover"] == pytest.approx(1.0) and out["cost"] == pytest.approx(1e-3)    # the sale is paid for
+    assert d.filter(pl.col("date") == D(2024, 2, 29))["turnover"][0] == pytest.approx(1.0)
+    assert d.filter(pl.col("date") > D(2024, 2, 29))["gross"].to_list() == pytest.approx(
+        [0.01] * d.filter(pl.col("date") > D(2024, 2, 29)).height)
+    assert bt.settings["rebalances"] == 3 and bt.trades["after"].to_list() == [1.0, 0.0, 1.0]
+    assert bt.summary()["turnover_per_rebalance"][0] == pytest.approx(d["turnover"].sum() / 3)
+
+
+def test_a_flat_first_date_starts_the_test_in_cash(eng):
+    w = weights([(D(2024, 1, 31), "A", 0.0), (D(2024, 2, 15), "A", 1.0)])
+    d = eng.run(w, costs=NO_COSTS, lag=0, market=None).daily
+    assert d["date"][0] == D(2024, 1, 31) and (d.filter(pl.col("date") <= D(2024, 2, 15))["net"] == 0).all()
+    none = weights([(D(2024, 1, 31), "A", None), (D(2024, 2, 15), "A", 1.0)])       # null: no row, no date
+    assert eng.run(none, costs=NO_COSTS, lag=0, market=None).daily["date"][0] == D(2024, 2, 15)
+    with pytest.raises(ValueError, match="no weights"):
+        eng.run(weights([(D(2024, 1, 31), "A", 0.0)]), market=None)
+
+
+def test_a_date_whose_names_are_all_filtered_out_goes_to_cash(eng):
+    """C is under $2: with every name dropped the old book stayed on, and a run whose names all
+    were dropped crashed on an empty list."""
+    w = weights([(D(2024, 1, 31), "A", 1.0), (D(2024, 2, 15), "C", 1.0)])
+    bt = eng.run(w, costs=NO_COSTS, lag=0, min_price=2.0, market=None)
+    after = bt.daily.filter(pl.col("date") > D(2024, 2, 15))
+    assert after.height and (after["net"] == 0).all()
+    only = eng.run(weights([(D(2024, 2, 15), "C", 1.0)]), costs=NO_COSTS, lag=0, min_price=2.0, market=None)
+    assert (only.daily["net"] == 0).all() and only.trades.is_empty()
+    assert only.trades.columns == bt.trades.columns
+
+
+def test_the_latest_signal_wins_on_one_execution_date_flat_or_not(eng):
+    sat, sun = D(2024, 2, 3), D(2024, 2, 4)                                  # both trade on Monday
+    d = eng.run(weights([(sat, "A", 1.0), (sun, "A", 0.0)]), costs=NO_COSTS, lag=1, market=None).daily
+    assert d["turnover"].sum() == 0 and (d["net"] == 0).all()
+    d = eng.run(weights([(sat, "A", 0.0), (sun, "A", 1.0)]), costs=NO_COSTS, lag=1, market=None).daily
+    assert d["turnover"][0] == pytest.approx(1.0)
+
+
+def test_data_warnings_skip_a_book_that_went_flat(eng):
+    class Suspect(FakeVinculum):
+        def suspect_splits(self, start, end):
+            return pl.DataFrame({"security_id": ["A"], "date": [D(2024, 2, 20)], "ticker": ["A"], "price_ratio": [2.0]})
+
+    e = Engine(vinculum=Suspect(), store=FakeStore())
+    w = weights([(D(2024, 1, 31), "A", 1.0), (D(2024, 2, 15), "A", 0.0)])
+    assert e.run(w, costs=NO_COSTS, lag=0, market=None).data_warnings is None
+    with pytest.warns(UserWarning, match="split the data lacks"):
+        assert e.run(w.head(1), costs=NO_COSTS, lag=0, market=None).data_warnings.height == 1
+
+
+# ---------------------------------------------------------------- drawdown, shares, commission
+def test_a_loss_from_the_first_day_is_a_drawdown():
+    from unimatrix_zero import stats
+
+    s = stats(pl.Series([-0.10, 0.0, 0.05]))                                 # never back to 1
+    assert s["max_drawdown"] == pytest.approx(-0.10) and s["max_dd_days"] == 3
+    s = stats(pl.Series([-0.10, 0.20, 0.0]))
+    assert s["max_drawdown"] == pytest.approx(-0.10) and s["max_dd_days"] == 1
+    assert stats(pl.Series([-0.10, -0.10]))["calmar"] is not None
+
+
+def test_long_only_rounding_takes_whole_shares_off():
+    """Scaling a long-only book back to 1 changed the weights but not the shares: the sheet
+    still bought the whole, unaffordable book."""
+    from unimatrix_zero import round_to_shares
+
+    d = D(2024, 1, 31)
+    w = weights([(d, s, 0.25) for s in "ABCD"])
+    px = pl.DataFrame({"security_id": list("ABCD"), "date": [d] * 4, "raw_close": [151.0, 152.0, 153.0, 99.0]})
+    out = round_to_shares(w, px, 1_000.0, 1.0, 10, 1, long_only=True)
+    assert (out["shares"] == out["shares"].round(0)).all()
+    assert out["weight"].to_list() == pytest.approx((out["shares"] * out["price"] / 1_000).to_list())
+    assert 0.9 < out["weight"].sum() <= 1.0
+    # 1,209 of 1,000 dollars: the two names rounded up the most (D 2.53 -> 3, C 1.63 -> 2) lose a
+    # share each, the others keep theirs.
+    assert dict(zip(out["security_id"], out["shares"], strict=True)) == {"A": 2.0, "B": 2.0, "C": 1.0, "D": 2.0}
+    assert "__up" not in out.columns and "__cut" not in out.columns
+
+
+def test_long_only_books_over_one_are_scaled_before_rounding():
+    from unimatrix_zero import round_to_shares
+
+    d = D(2024, 1, 31)
+    w = weights([(d, "A", 1.0), (d, "B", 1.0)])
+    px = pl.DataFrame({"security_id": ["A", "B"], "date": [d] * 2, "raw_close": [10.0, 10.0]})
+    out = round_to_shares(w, px, 10_000.0, 2.0, 10, 1, long_only=True)
+    assert out["shares"].to_list() == [500.0, 500.0] and out["weight"].sum() == pytest.approx(1.0)
+    short = round_to_shares(weights([(d, "A", -0.5)]), px, 10_000.0, 2.0, 10, 1)
+    assert short["shares"].to_list() == [-500.0] and "__up" not in short.columns
+
+
+def test_with_commission_compounds_nav():
+    from unimatrix_zero import with_commission
+
+    daily = pl.DataFrame({"date": [D(2024, 1, 2), D(2024, 1, 3)], "net": [0.01, 0.02], "nav": [1.01, 1.01 * 1.02]})
+    comm = pl.DataFrame({"date": [D(2024, 1, 2)], "commission_frac": [0.001]})
+    out = with_commission(daily, comm)
+    assert out["nav"].to_list() == pytest.approx([1.009, 1.009 * 1.02])
+
+
+def test_a_date_that_rounds_to_nothing_stays_in_the_sheet_as_cash():
+    from unimatrix_zero import round_to_shares
+
+    d1, d2 = D(2024, 1, 31), D(2024, 2, 29)
+    w = weights([(d1, "A", 1.0), (d2, "A", 0.001)])
+    px = pl.DataFrame({"security_id": ["A", "A"], "date": [d1, d2], "raw_close": [10.0, 10.0]})
+    out = round_to_shares(w, px, 10_000.0, 2.0, 250, 1, long_only=True).sort("date")
+    assert out["date"].to_list() == [d1, d2] and out["shares"].to_list() == [1000.0, 0.0]
+    assert out["weight"].to_list() == [1.0, 0.0] and out.columns == ["date", "security_id", "weight", "price", "shares"]

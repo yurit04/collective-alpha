@@ -306,11 +306,16 @@ class Portfolio:
             sol = self.opt.solve(a.filter(pl.col("date") == d), d, held, mk, nav, benchmark=bm)
             sol.info["nav"] = nav
             diags.append(sol.info)
-            weights.append(sol.weights.with_columns(pl.lit(d).alias("date")))
+            # A book of nothing is a target too: one 0 row, or the engine would keep the old book.
+            out = sol.weights if sol.weights.height or held.is_empty() else \
+                held.head(1).select("security_id", pl.lit(0.0).alias("weight"))
+            weights.append(out.with_columns(pl.lit(d).alias("date")))
             held, prev_exec = sol.weights, ex_day
             log.info("%s %s: %d names, vol %.1f%%, turnover %.2f", d, sol.info.get("status"),
                      sol.info.get("names", 0), 100 * (sol.info.get("vol") or 0), sol.info.get("turnover") or 0)
-        w = pl.concat(weights) if weights else pl.DataFrame()
+        if not weights:
+            raise ValueError("no alpha date has an execution date in the data")
+        w = pl.concat(weights)
         tags = self.opt.risk.exposures().select("date", "security_id", "sector", "issuer_market_cap")
         w = (w.sort("date").join_asof(tags.sort("date").rename({"date": "m"}), left_on="date", right_on="m",
                                       by="security_id", strategy="backward", check_sortedness=False)

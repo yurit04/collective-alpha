@@ -50,3 +50,12 @@ def test_show_on_an_empty_store_and_a_bad_date(tmp_path, monkeypatch):
         "no measured days for AAPL from 2026-01-02 to the last day (`adapt status` shows the range measured)")
     bad = CliRunner().invoke(cli.app, ["show", "AAPL", "--end", "2026-13-01"])
     assert bad.exit_code == 2 and "'2026-13-01' is not a date: use YYYY-MM-DD" in bad.output
+
+
+def test_calibrate_on_an_empty_store_says_so(tmp_path, monkeypatch):
+    monkeypatch.delenv("COLLECTIVE_CONFIG", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ADAPTATION_DATA_ROOT", str(tmp_path / "a"))
+    r = CliRunner().invoke(cli.app, ["calibrate"])
+    assert r.exit_code == 1 and r.output.strip() == (
+        "no measured day to calibrate on (`adapt status`; `adapt run` measures)")

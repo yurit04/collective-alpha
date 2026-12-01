@@ -24,6 +24,10 @@ from typing import Any
 TABLES = ("daily", "minute", "trades")
 
 
+class NothingMeasured(RuntimeError):
+    """The archive holds no measured day for what was asked."""
+
+
 class BusyError(RuntimeError):
     """Another run holds the cost store's lock; nothing was done."""
 

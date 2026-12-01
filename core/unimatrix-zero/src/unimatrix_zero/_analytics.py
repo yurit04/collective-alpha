@@ -17,10 +17,15 @@ def _ann(r: pl.Series) -> float | None:
     return growth ** (DAYS / r.len()) - 1 if growth > 0 else -1.0
 
 
+def _peak(nav: pl.Series) -> pl.Series:
+    """The running peak, the starting value 1 included: a first-day loss is a drawdown."""
+    return nav.cum_max().clip(lower_bound=1.0)
+
+
 def _underwater_spells(nav: pl.Series) -> list[int]:
     """Lengths (in rows) of each run of rows below the running peak; one still open at the end
     counts with its length so far."""
-    under = (nav < nav.cum_max()).to_list()
+    under = (nav < _peak(nav)).to_list()
     spells, run = [], 0
     for u in under:
         if u:
@@ -36,7 +41,8 @@ def _underwater_spells(nav: pl.Series) -> list[int]:
 def stats(r: pl.Series) -> dict:
     """Annualized return (geometric), volatility, Sharpe, Sortino (downside deviation below 0),
     t-stat, max drawdown, Calmar (annualized return / |max drawdown|), and the longest and
-    average drawdown durations: rows from the first below the peak to the last before it is
+    average drawdown durations. Drawdowns are from the running peak of a book that starts at 1
+    (a loss from the first day on counts). Durations: rows from the first below the peak to the last before it is
     regained (trading days for a daily series)."""
     r = r.drop_nulls()
     n = r.len()
@@ -46,7 +52,7 @@ def stats(r: pl.Series) -> dict:
     mean, sd = float(r.mean()), float(r.std())
     down = math.sqrt(float((r.clip(upper_bound=0) ** 2).mean()))
     nav = (1 + r).cum_prod()
-    dd = float((nav / nav.cum_max() - 1).min())
+    dd = float((nav / _peak(nav) - 1).min())
     ann = _ann(r)
     spells = _underwater_spells(nav)
     return {"ann_return": ann, "ann_vol": sd * math.sqrt(DAYS),

@@ -161,6 +161,10 @@ def simulate_day(day: date, bars: pl.DataFrame, targets: pl.DataFrame, aux: pl.D
         missing = has & np.isnan(prev_close)
         if missing.any():
             warn.append(f"{int(missing.sum())} held position(s) without an official price today, kept at the last close")
+    if pending.height:       # orders for names not held: their own close puts them on today's basis
+        p_last = vec(pending, "last_close")
+        new = (prev_close > 0) & (p_last > 0) & ~(~np.isnan(vec(carry, "units")) if carry.height else np.zeros(S, bool))
+        basis = np.where(new, p_last / np.where(new, prev_close, 1.0), basis)
     mark = np.where(prev_close > 0, prev_close, vec(carry, "last_close") if carry.height else np.nan)
 
     fills: list[dict] = []
@@ -205,7 +209,7 @@ def simulate_day(day: date, bars: pl.DataFrame, targets: pl.DataFrame, aux: pl.D
             tr = want[i] - pos[i]
             fills.append({"security_id": ids[i], "kind": "open_auction", "fill_bar": -1, "fill_time": None,
                           "start_minute": 0.0, "decision_time": dt, "units": tr, "price": open_auc[i],
-                          "decision_price": dp[i] * basis[i] if listed[i] else np.nan, "wait_bars": None,
+                          "decision_price": dp[i] / basis[i] if listed[i] else np.nan, "wait_bars": None,
                           "bar_dollar_volume": None})
             pos[i] = want[i]
 
