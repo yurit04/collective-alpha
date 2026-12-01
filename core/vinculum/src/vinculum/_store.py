@@ -13,6 +13,7 @@ from ocular_implant import WriterLock, exclusive
 
 from ._config import Settings, load_settings
 from ._layout import Layout
+from ._shares import newest_known
 
 Backend = Literal["polars", "pandas"]
 SizeBy = Literal["market_cap", "float_market_cap"]
@@ -322,9 +323,7 @@ class Vinculum:
                     "cik", "end", "unit", pl.col("ttm").alias("__v"), pl.col("ttm_available_from").alias("__a"))
             else:
                 s = s.select("cik", "end", "unit", pl.col("value").alias("__v"), pl.col("available_from").alias("__a"))
-            # A later filing about an older period must not replace a newer one.
-            s = (s.sort("cik", "__a", "end").with_columns(pl.col("end").cum_max().over("cik").alias("__m"))
-                 .filter(pl.col("end") >= pl.col("__m")).drop("__m").sort("__a"))
+            s = newest_known(s, ["cik"], "__a")
             # Cover figures measured mid-year (public float) are only filed months later: they
             # age from their filing, as in market_cap().
             age_from = "__a" if CONCEPTS[item].second_quarter else "end"
@@ -401,11 +400,7 @@ class Vinculum:
                pl.DataFrame(schema={"security_id": pl.String, "execution_date": pl.Date, "c": pl.Float64}))
 
         def ttm(pairs: pl.DataFrame) -> pl.DataFrame:
-            t = per_share_ttm(rows, pairs, cum)
-            # A later filing about an older period must not replace a newer one.
-            return (t.sort("security_id", "available", "end")
-                    .with_columns(pl.col("end").cum_max().over("security_id").alias("__m"))
-                    .filter(pl.col("end") >= pl.col("__m")).drop("__m", "unit").sort("available"))
+            return newest_known(per_share_ttm(rows, pairs, cum).drop("unit"), ["security_id"], "available")
 
         stale = pl.duration(days=STALE_DAYS)
         out = out.join_asof(ttm(pairs), left_on="date", right_on="available", by="security_id", strategy="backward",

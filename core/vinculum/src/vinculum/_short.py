@@ -72,8 +72,10 @@ def _empty_si() -> pl.DataFrame:
          "short_interest": pl.Int64, "avg_daily_volume": pl.Int64})
 
 
-SV_COLUMNS = ["date", "security_id", "ticker", "symbol", "type", "cik", "short_volume", "short_exempt_volume",
-              "off_exchange_volume", "volume", "short_ratio", "off_exchange_share", "source"]
+SV_SCHEMA = {"date": pl.Date, "security_id": pl.String, "ticker": pl.String, "symbol": pl.String, "type": pl.String,
+             "cik": pl.String, "short_volume": pl.Int64, "short_exempt_volume": pl.Int64,
+             "off_exchange_volume": pl.Int64, "volume": pl.Float64, "short_ratio": pl.Float64,
+             "off_exchange_share": pl.Float64, "source": pl.String}
 
 
 def short_volume(finra, store, panel: pl.LazyFrame, start: date | None, end: date | None,
@@ -86,7 +88,7 @@ def short_volume(finra, store, panel: pl.LazyFrame, start: date | None, end: dat
         lf = lf.filter(pl.col("symbol").is_in(windows["symbol"].unique().implode()))
     df = map_symbols(lf.collect(), windows, "date")
     if df.is_empty():
-        return pl.DataFrame(schema={c: pl.String for c in SV_COLUMNS})
+        return pl.DataFrame(schema=SV_SCHEMA)
     lo, hi = df["date"].min(), df["date"].max()
     p = (panel.filter(pl.col("date").is_between(lo, hi) & pl.col("security_id").is_in(df["security_id"].unique().implode()))
          .select("date", "security_id", "type", "cik", "volume").collect())
@@ -95,4 +97,4 @@ def short_volume(finra, store, panel: pl.LazyFrame, start: date | None, end: dat
         (pl.col("short_volume") / pl.col("off_exchange_volume")).alias("short_ratio"),
         pl.when(pl.col("volume") > 0).then(pl.col("off_exchange_volume") / pl.col("volume"))
         .otherwise(None).alias("off_exchange_share"))
-    return out.select(SV_COLUMNS).sort("date", "security_id")
+    return out.select(list(SV_SCHEMA)).sort("date", "security_id")

@@ -83,6 +83,8 @@ cik_overrides.csv, basis_overrides.csv   manual corrections, one documented row 
 Invariants:
 - Never use a CIK whose status is rejected/missing; never join EDGAR to bars by ticker.
 - Market cap uses only SEC counts with available_from <= date and end >= date - 400 days.
+- A later filing about an older period never replaces a newer one (Disney's 10-Q of 2019-08-14 is the
+  first to give 2018-12-29): every point-in-time asof goes through `_shares.newest_known`.
 - `shares_now` is in today's units of the security: market cap = adjusted close x shares_now x basis.
   Both use the splits in effect today (`security_actions(effective=True)`), never announced ones.
 - Size ranks use `is_primary` rows only (one per company) and `issuer_market_cap`.

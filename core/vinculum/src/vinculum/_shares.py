@@ -51,6 +51,14 @@ PRICE_ONLY_MOVE = 1.1   # a non-round "split" moving the price more than this ..
 PRICE_ONLY_TOL = 1.15   # ... while the SEC count across it moves less than this: price-only (a spin-off)
 
 
+def newest_known(df: pl.DataFrame, by: list[str], available: str = "available_from", end: str = "end") -> pl.DataFrame:
+    """The rows of a point-in-time table (`end`: the period, `available`: when it was known) that
+    tell something new, sorted for a backward join_asof on `available`: a later filing about an
+    older period must not replace a newer one, and of two known the same day the newer counts."""
+    return (df.sort(*by, available, end).filter(pl.col(end) >= pl.col(end).cum_max().over(by))
+            .sort(available, end))
+
+
 def split_events(splits: pl.DataFrame) -> pl.DataFrame:
     """security_id, execution_date, k (shares multiply by k)."""
     return (splits.filter(pl.col("execution_date").is_not_null() & (pl.col("split_from") > 0)

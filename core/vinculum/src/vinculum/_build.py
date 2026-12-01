@@ -21,6 +21,7 @@ from ._shares import (
     ADR_TYPES,
     adjust,
     basis_ratios,
+    newest_known,
     price_only_events,
     price_only_factor,
     split_events,
@@ -270,8 +271,8 @@ def daily(store, start: date, end: date, equity: pl.DataFrame, cik_map: pl.DataF
         df = price_only_factor(df, spins, "date", "__po").with_columns(
             pl.col("close") * pl.col("__po"), pl.col("split_factor") * pl.col("__po")).drop("__po")
     df = cik_on(df, cik_map)
-    sc = (counts.select("security_id", "cik", "available_from", "end", "filed", "shares_now", "tag", "jump")
-          .sort("available_from"))
+    sc = newest_known(counts.select("security_id", "cik", "available_from", "end", "filed", "shares_now", "tag",
+                                    "jump"), ["security_id", "cik"])
     df = df.sort("date").join_asof(sc, left_on="date", right_on="available_from", by=["security_id", "cik"],
                                    strategy="backward", check_sortedness=False)
     fresh = pl.col("end") >= pl.col("date") - pl.duration(days=STALE_DAYS)
@@ -452,11 +453,7 @@ def add_float(panel: pl.DataFrame, floats: pl.DataFrame) -> pl.DataFrame:
     """Float columns per security and day: the company's latest usable public-float fraction
     (usable the day after its 10-K, for FLOAT_STALE_DAYS), applied to every class."""
     f = floats.filter(pl.col("float_fraction").is_not_null())
-    # A later filing about an older float date must not replace a newer one.
-    f = (f.sort("cik", "available_from", "float_date")
-         .with_columns(pl.col("float_date").cum_max().over("cik").alias("__m"))
-         .filter(pl.col("float_date") >= pl.col("__m"))
-         .select("cik", "available_from", "float_date", "float_fraction").sort("available_from"))
+    f = newest_known(f.select("cik", "available_from", "float_date", "float_fraction"), ["cik"], end="float_date")
     out = panel.sort("date").join_asof(f, left_on="date", right_on="available_from", by="cik",
                                        strategy="backward", check_sortedness=False)
     fresh = pl.col("date") <= pl.col("available_from") + pl.duration(days=FLOAT_STALE_DAYS)

@@ -920,3 +920,35 @@ def test_tickers_keep_their_case(v):
         assert v.market_cap("AlPH", by=by, **day).height == 0
         assert v.short_interest("alph", by=by, end=D(2021, 12, 31)).height == 2
         assert v.short_interest("AlPH", by=by, end=D(2021, 12, 31)).height == 0
+
+
+def test_a_late_filing_about_an_older_period_never_replaces_a_newer_count(v):
+    from vinculum._build import daily
+    from vinculum._shares import newest_known
+
+    t = pl.DataFrame({"k": ["a"] * 4, "end": [D(2021, 3, 31), D(2020, 12, 31), D(2021, 6, 30), D(2021, 5, 31)],
+                      "available_from": [D(2021, 5, 1), D(2021, 6, 1), D(2021, 8, 1), D(2021, 8, 1)]})
+    for frame in (t, t.reverse()):                            # two known the same day: the newer is last
+        got = newest_known(frame, ["k"])
+        assert got["end"].to_list() == [D(2021, 3, 31), D(2021, 5, 31), D(2021, 6, 30)]
+
+    counts = v.share_counts("S1")
+    last = counts.sort("end").tail(1)
+    late = last.with_columns(pl.col("end") - pl.duration(days=200), pl.col("available_from") + pl.duration(days=5),
+                             pl.lit(1.0).alias("shares_now"))
+    start, end = last["available_from"][0], last["available_from"][0] + timedelta(days=30)
+    equity = pl.DataFrame({"security_id": ["S1"], "type": ["CS"]})
+    args = (v.store, start, end, equity, v.cik_map())
+    want = daily(*args, counts, v.basis())
+    got = daily(*args, pl.concat([counts, late]), v.basis())
+    assert want.height > 10 and want["shares_now"].null_count() == 0 and got.equals(want)
+
+
+def test_empty_short_reads_keep_their_types(v):
+    day = {"start": D(2021, 6, 15), "end": D(2021, 6, 15)}
+    none = {"start": D(2030, 1, 1)}
+    full, empty = v.short_volume(**day), v.short_volume(**none)
+    assert full.height and not empty.height and empty.schema["date"] == pl.Date
+    assert {c: t.is_numeric() for c, t in empty.schema.items()} == {c: t.is_numeric() for c, t in full.schema.items()}
+    si = v.short_interest(date_by="settlement", **none)
+    assert not si.height and si.schema["published_date"] == pl.Date and si.schema["si_pct_float"] == pl.Float64
