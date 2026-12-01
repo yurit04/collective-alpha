@@ -32,18 +32,20 @@ def ann_return(r) -> float:
     return float(np.prod(1 + a) ** (DAYS / len(a)) - 1) if len(a) else float("nan")
 
 
+def _worst_fall(v: np.ndarray) -> float:
+    """Worst fall of a value path from its running peak, the starting 1 included."""
+    v = np.concatenate([[1.0], v])
+    return float((v / np.maximum.accumulate(v) - 1).min()) if len(v) > 1 else float("nan")
+
+
 def max_drawdown(r) -> float:
-    """Worst fall of the compounded value from its running peak (negative)."""
-    a = _arr(r)
-    v = np.cumprod(1 + a)
-    return float((v / np.maximum.accumulate(v) - 1).min()) if len(a) else float("nan")
+    """Worst fall of the compounded value from its running peak (negative), from the capital on."""
+    return _worst_fall(np.cumprod(1 + _arr(r)))
 
 
 def relative_drawdown(r, bench) -> float:
     """Worst fall of (1 + r) compounded over (1 + bench) compounded, from its peak."""
-    a, b = _arr(r), _arr(bench)
-    v = np.cumprod(1 + a) / np.cumprod(1 + b)
-    return float((v / np.maximum.accumulate(v) - 1).min()) if len(a) else float("nan")
+    return _worst_fall(np.cumprod(1 + _arr(r)) / np.cumprod(1 + _arr(bench)))
 
 
 def figures(daily: pl.DataFrame, market: pl.DataFrame | None = None, col: str = "net") -> dict:

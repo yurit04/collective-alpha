@@ -192,7 +192,10 @@ class Study:
             raise ValueError(f"{d} is not a signal date in the panel (latest: {sc['date'].max()})")
         cap = float(capital or self.capital)
         alpha = self.alpha(score).filter(pl.col("date") == d)
-        r = self.engine.returns(alpha["security_id"].to_list(), d - timedelta(days=120), d)
+        # Volumes for the whole risk universe, as in the backtest: without one the optimizer sells a name.
+        names = {*alpha["security_id"], *self.risk.exposures(d)["security_id"],
+                 *(holdings["security_id"] if holdings is not None else [])}
+        r = self.engine.returns(sorted(names), d - timedelta(days=120), d)
         mk = r.filter(pl.col("date") <= d).group_by("security_id").agg(pl.all().sort_by("date").last())
         bm = None
         if form == "long_only":

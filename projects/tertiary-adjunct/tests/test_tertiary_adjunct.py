@@ -168,7 +168,8 @@ def test_statistics():
     r = rng.normal(0.0004, 0.01, 2520)
     assert sharpe(r) == pytest.approx(r.mean() / r.std(ddof=1) * np.sqrt(252))
     assert max_drawdown([0.1, -0.5, 0.2]) == pytest.approx(-0.5)
-    assert relative_drawdown([0.0, 0.0], [0.1, 0.1]) == pytest.approx(1 / 1.1 - 1)
+    assert relative_drawdown([0.0, 0.0], [0.1, 0.1]) == pytest.approx(1 / 1.21 - 1)   # from the first day on
+    assert max_drawdown([-0.2, 0.1]) == pytest.approx(-0.2) and np.isnan(max_drawdown([]))
     assert psr(r) > 0.9 and psr(r, benchmark_sr=sharpe(r, annualize=False)) == pytest.approx(0.5, abs=0.01)
     trials = [sharpe(r, False), sharpe(r, False) * 0.5, 0.0]
     assert deflated_sharpe(r, trials) < psr(r)
@@ -178,3 +179,41 @@ def test_statistics():
     f = figures(d, mkt)
     assert f["sharpe"] == pytest.approx(sharpe(r)) and f["cost_drag"] > 0 and f["ir"] > 0
     assert f["turnover_per_year"] == pytest.approx(2.52, rel=0.01)
+
+
+def test_targets_cost_every_name_the_optimizer_may_hold(tmp_path, monkeypatch):
+    """A held name without a score keeps its volume, as in the backtest: without one the
+    optimizer would have to sell it."""
+    import borg_queen
+    from tertiary_adjunct import Study
+
+    d = date(2026, 11, 13)
+
+    class Risk:
+        def exposures(self, on=None):
+            return pl.DataFrame({"security_id": ["A", "B"]})
+
+    class FakeEngine:
+        def returns(self, ids, start, end):
+            return pl.DataFrame({"security_id": ids, "date": [d] * len(ids), "adv": [1e8] * len(ids),
+                                 "vol": [0.02] * len(ids), "raw_close": [50.0] * len(ids)})
+
+    seen = {}
+
+    class FakeOptimizer:
+        def __init__(self, *a):
+            pass
+
+        def solve(self, alpha, on, w0, market, nav, benchmark=None):
+            seen["market"] = set(market["security_id"])
+            return borg_queen.Solution(pl.DataFrame({"security_id": ["A", "H"], "weight": [0.5, 0.5]}), {})
+
+    monkeypatch.setattr(borg_queen, "Optimizer", FakeOptimizer)
+    study = Study(processor=object(), engine=FakeEngine(), risk=Risk(), cache=tmp_path)
+    scored = pl.DataFrame({"date": [d], "security_id": ["A"], "ticker": ["AAA"], "issuer_market_cap": [1e9]})
+    monkeypatch.setattr(study, "scored", lambda: scored)
+    monkeypatch.setattr(study, "alpha", lambda score: scored.select("date", "security_id", alpha=pl.lit(0.01)))
+    held = pl.DataFrame({"security_id": ["H"], "weight": [0.5]})
+    targets, info = study.targets("long_only", "C1", on=d, holdings=held)
+    assert seen["market"] == {"A", "B", "H"} and info["score"] == "C1"
+    assert set(targets["security_id"]) <= {"A", "H"}
