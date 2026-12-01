@@ -49,7 +49,8 @@ Invariants:
   sync in-process, and never reimplement one here. A new nightly job = one `Step` in `STEPS`
   (and its package as a dependency).
 - Steps run strictly one after another; a failed step never stops the later ones. Only a step's
-  `busy_exit` code is retried (another job holds that package's writer lock).
+  `busy_exit` code (2 for every step) is retried: another job holds that package's writer lock.
+- A step's output is read to its end, as UTF-8 with replacements, even when it cannot be logged.
 - A step runs in its own process group; past its time limit (or when the run is interrupted)
   the whole group is stopped (SIGTERM, SIGKILL after 60 s), so spawned workers never outlive it.
   Limits count awake time (`time.monotonic` stops during sleep on macOS): a sleeping Mac makes
@@ -72,5 +73,7 @@ Invariants:
 - The launchd job runs under `caffeinate -i -s` (no sleep until the run exits); keep it: a
   sleeping Mac otherwise runs the steps in 45-second Power Nap bursts.
 - One failing store reports `missing` with its error; the other checks still run.
+- Stores are expected to hold what the last nightly run that finished, or whose `ready_by` has
+  passed, should have stored (`synced_day`): a status at night is not stale before that run.
 - Expectations follow the schedules documented in each package (sync times, publication lags);
   change them here when a schedule changes there.

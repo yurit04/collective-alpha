@@ -13,6 +13,7 @@ from ocular_implant import (
     frame_text,
     job_rows,
     json_text,
+    one_writer,
     setup_logging,
     size,
     table,
@@ -68,6 +69,7 @@ def _report(results) -> None:
 
 
 @backfill_app.command("short-interest")
+@one_writer
 def backfill_short_interest(
     start: Annotated[str | None, typer.Option(callback=day_option, help="First date (default 2017-12-01).")] = None,
     end: Annotated[str | None, typer.Option(callback=day_option, help="Last date (default today).")] = None,
@@ -77,6 +79,7 @@ def backfill_short_interest(
 
 
 @backfill_app.command("short-volume")
+@one_writer
 def backfill_short_volume(
     start: Annotated[str | None, typer.Option(callback=day_option, help="First date (default 2009-08-03).")] = None,
     end: Annotated[str | None, typer.Option(callback=day_option, help="Last date (default today).")] = None,
@@ -86,6 +89,7 @@ def backfill_short_volume(
 
 
 @app.command()
+@one_writer
 def sync() -> None:
     """Daily catch-up of both datasets (re-fetches recent days for FINRA's revisions)."""
     _report(_ingestor().sync())

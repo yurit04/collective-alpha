@@ -7,15 +7,11 @@ and re-run; finished work is skipped.
 
 from __future__ import annotations
 
-import fcntl
-import functools
 import logging
-import os
 import shutil
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -24,9 +20,10 @@ from urllib.parse import quote
 
 import polars as pl
 import pyarrow.parquet as pq
+from ocular_implant import WriterLock, exclusive
 
 from .._catalog import Catalog
-from .._config import Settings
+from .._config import ConfigError, Settings
 from .._datasets.flat import FLAT_DATASETS, FlatSpec, convert_ticks, read_bars_csv
 from .._datasets.rest import DETAIL_FIELDS, DETAIL_TYPES, REST_DATASETS, RestSpec, to_frame
 from .._dates import to_date, today_et
@@ -45,19 +42,6 @@ SYNC_LOOKBACK_DAYS = 30  # sync re-fetches days missing this far back from the l
 # Parquet output relative to the downloaded .csv.gz size (measured; used for disk checks).
 OUTPUT_RATIO = {"bars": 1.0, "ticks": 1.3}
 REFERENCE_FIRST = ("tickers", "ticker_types", "exchanges", "conditions", "market_holidays", "splits", "dividends", "ipos")
-
-
-class BusyError(RuntimeError):
-    """Another job is writing to this data root; nothing was done."""
-
-
-def _exclusive(job: Callable) -> Callable:
-    """Run an Ingestor job holding the data root's writer lock (jobs that call other jobs reuse it)."""
-    @functools.wraps(job)
-    def run(self: Ingestor, *args, **kwargs):
-        with self.writer(job.__name__):
-            return job(self, *args, **kwargs)
-    return run
 
 
 class DiskSpaceError(RuntimeError):
@@ -97,42 +81,8 @@ class Ingestor:
         self.catalog = Catalog(self.layout.catalog_path)
         self._flat = flat_client
         self._rest = rest_client
-        self._lock_depth = 0
-
-    @contextmanager
-    def writer(self, job: str = "job") -> Iterator[None]:
-        """Hold the data root's writer lock (`_run/writer.lock`): one writing job at a time, so
-        a manual backfill during the nightly sync cannot lose either one's updates. Raises
-        BusyError at once when another process holds it. Reentrant within this Ingestor."""
-        if self._lock_depth:
-            self._lock_depth += 1
-            try:
-                yield
-            finally:
-                self._lock_depth -= 1
-            return
-        fh = open(self.layout.run_dir / "writer.lock", "a+")  # noqa: SIM115 - held for the job
-        try:
-            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            fh.seek(0)
-            holder = fh.read().strip() or "unknown job"
-            fh.close()
-            raise BusyError(f"another job is writing to {self.layout.root} ({holder}); "
-                            "try again when it has finished") from None
-        try:
-            fh.seek(0)
-            fh.truncate()
-            fh.write(f"{job}, pid {os.getpid()}, since {datetime.now(UTC):%Y-%m-%d %H:%M} UTC\n")
-            fh.flush()
-            self._lock_depth = 1
-            yield
-        finally:
-            self._lock_depth = 0
-            fh.seek(0)
-            fh.truncate()
-            fcntl.flock(fh, fcntl.LOCK_UN)
-            fh.close()
+        # One writing job at a time; Ingestor jobs call each other, so it is reentrant.
+        self.writer = WriterLock(self.layout.root)
 
     # Clients are created lazily so commands that don't need them work without credentials.
     @property
@@ -203,7 +153,7 @@ class Ingestor:
         return FLAT_DATASETS[kind]
 
     # ------------------------------------------------------------------ flat files
-    @_exclusive
+    @exclusive
     def flat(
         self,
         dataset: str,
@@ -389,7 +339,7 @@ class Ingestor:
         return [n for n, spec in REST_DATASETS.items()
                 if spec.nightly and n not in self.settings.plan_info.rest_excluded]
 
-    @_exclusive
+    @exclusive
     def rest(self, names: Iterable[str] | None = None, full: bool = False) -> list[JobResult]:
         """Refresh REST datasets (default: `rest_defaults()`). A named dataset is always tried;
         one the plan lacks then answers 403 and is skipped."""
@@ -578,7 +528,7 @@ class Ingestor:
         return years, newest
 
     # ------------------------------------------------------------------ composite jobs
-    @_exclusive
+    @exclusive
     def initial(self, since: Any = None, minute: bool = True, rest: bool = True,
                 workers: int | None = None) -> list[JobResult]:
         """First-time load: reference data, then day bars, minute bars, then the other REST datasets."""
@@ -592,7 +542,7 @@ class Ingestor:
             results += self.rest([n for n in self.rest_defaults() if n not in REFERENCE_FIRST])
         return results
 
-    @_exclusive
+    @exclusive
     def sync(self) -> list[JobResult]:
         """Daily catch-up: new flat-file days since the last one stored, plus incremental REST
         refreshes. Days of the last SYNC_LOOKBACK_DAYS the bucket has but the store lacks (a
@@ -605,7 +555,13 @@ class Ingestor:
                 continue
             first, last = date.fromisoformat(keys[0]), date.fromisoformat(keys[-1])
             start = max(first, last - timedelta(days=SYNC_LOOKBACK_DAYS))   # never before the backfill
-            results.append(self.flat(dataset, start=start, end=today_et()))
+            try:
+                results.append(self.flat(dataset, start=start, end=today_et()))
+            except ConfigError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - a full disk or a bucket out of reach stops this dataset only
+                log.error("%s: %s: %s", dataset, type(exc).__name__, exc)
+                results.append(JobResult(dataset, failed={"download": f"{type(exc).__name__}: {exc}"}))
         results += self.rest()
         removed = prune_live(self.layout, self.catalog, self.settings.keep_live_days)
         if removed:
@@ -616,7 +572,7 @@ class Ingestor:
             results.append(JobResult("identity", note="skipped: never built (run `subspace identity build`)"))
         return results
 
-    @_exclusive
+    @exclusive
     def identity(self, fetch: bool = True) -> JobResult:
         """(Re)build the security master. New month-end snapshots and dated lookups are fetched
         when fetch=True; everything already downloaded is reused."""

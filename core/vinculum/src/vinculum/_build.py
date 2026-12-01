@@ -492,7 +492,8 @@ def build(store, edgar, layout: Layout, start_year: int = 2003, years: list[int]
     obs = pairs.join(sec, on="cik")
     # Spin-offs recorded as splits change the price, not the shares: kept out of the counts,
     # the inherited counts and the price adjustment of the liquidity table and the panels.
-    all_events = split_events(store.security_actions("splits"))
+    # The splits in the adjusted closes (those in effect), so that counts and prices share units.
+    all_events = split_events(store.security_actions("splits", effective=True))
     spins = price_only_events(obs, all_events)
     events = all_events.join(spins.select("security_id", "execution_date").unique(),
                              on=["security_id", "execution_date"], how="anti")

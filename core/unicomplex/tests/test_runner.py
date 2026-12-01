@@ -137,7 +137,8 @@ def test_busy_step_gives_up_after_the_wait(tmp_path):
 
 
 def test_busy_code_only_counts_for_the_step_that_has_one(tmp_path):
-    runner, _, _, sleeps = make(tmp_path, codes={"cortical": 2})
+    steps = tuple(Step(s.name, s.command) if s.name == "edgar" else s for s in STEPS)
+    runner, _, _, sleeps = make(tmp_path, codes={"cortical": 2}, steps=steps)
     res = runner.run()
     assert res.failed == ["edgar"] and sleeps == [] and res.steps[1].attempts == 1
 
@@ -761,3 +762,17 @@ def test_service_status_reads_the_installed_plist_and_reports_in_words(tmp_path,
     info = _services.status(Settings(data_root=tmp_path / "uc", catch_up_times=("09:00",)))
     assert info["matches_settings"] is False
     assert "collective.toml now says otherwise" in _services.render_status(info)
+
+
+def test_step_output_that_is_not_utf8_or_cannot_be_written_never_stalls_the_step():
+    from unicomplex._runner import _subprocess
+
+    lines = []
+    code = "import sys; sys.stdout.buffer.write(b'a\\xff\\n' + b'x' * 99 + b'\\n' * 1); sys.stdout.buffer.write(b'y\\n' * 200_000)"
+    assert _subprocess([sys.executable, "-c", code], lines.append, 60) == 0
+    assert lines[0] == "a\ufffd" and len(lines) == 200_002
+
+    def full(line):
+        raise OSError("no space left on device")
+
+    assert _subprocess([sys.executable, "-c", code], full, 60) == 0

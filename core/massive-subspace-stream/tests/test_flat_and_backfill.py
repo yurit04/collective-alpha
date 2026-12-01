@@ -151,7 +151,7 @@ def test_one_writing_job_at_a_time(settings):
     """A second job on the same data root (another process, or here another Ingestor) stops
     with BusyError, naming the job that holds the lock, and writes nothing; jobs that call other
     jobs reuse their own lock."""
-    from massive_subspace_stream._ingest.backfill import BusyError
+    from massive_subspace_stream import BusyError
 
     first, _ = make_ingestor(settings)
     second, flat = make_ingestor(settings)
@@ -237,3 +237,25 @@ def test_convert_ticks_with_an_empty_filter_keeps_nothing(tmp_path):
     src.write_bytes(gzip.compress((header + "\nAAPL,,0,11,2,1793260802914466179,250.0,3445,1793260802928367159,100,3,,0\n").encode()))
     assert convert_ticks("trades", src, tmp_path / "a.parquet", []) == 0
     assert convert_ticks("trades", src, tmp_path / "b.parquet", None) == 1
+
+
+def test_a_dataset_that_cannot_be_fetched_does_not_stop_the_sync(settings, monkeypatch):
+    """A full disk (or a bucket out of reach) fails its dataset; the rest of the sync runs."""
+    import massive_subspace_stream._ingest.backfill as bf
+
+    flat = FakeFlatClient()
+    d = date(2024, 1, 2)
+    flat.add("minute_aggs_v1", d, bars_csv(minute_rows(d)))
+    ing = Ingestor(settings, flat_client=flat)
+    ing._rest = type("R", (), {"paginate": lambda self, *a, **k: iter([])})()
+    ing.flat("bars_minute", d, d)
+    monkeypatch.setattr(bf, "today_et", lambda: date(2024, 1, 3))
+    flat.add("minute_aggs_v1", date(2024, 1, 3), bars_csv(minute_rows(date(2024, 1, 3))))
+
+    def full(*a):
+        raise bf.DiskSpaceError("5 GB free, 60 GB needed")
+
+    monkeypatch.setattr(ing, "_check_disk", full)
+    results = {r.dataset: r for r in ing.sync()}
+    assert results["bars_minute"].failed == {"download": "DiskSpaceError: 5 GB free, 60 GB needed"}
+    assert "identity" in results and len(results) > 5                   # REST datasets and identity still ran

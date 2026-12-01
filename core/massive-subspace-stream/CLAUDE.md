@@ -27,7 +27,8 @@ datasets left out of default refreshes.
   reference info and `security_id`
 - `resolve(tickers, on)`, `securities(tickers, active)`, `security_master(tickers)`: the identity layer
 - `security_attributes(security_ids)`: month-end point-in-time attributes (name, type, CIK, FIGIs)
-- `security_actions("splits"|"dividends", security_ids)`: actions mapped to securities (adjust= input)
+- `security_actions("splits"|"dividends", security_ids, effective=False)`: actions mapped to securities, announced ones
+  included; effective=True: those in effect today (ET), the ones `adjust=` uses
 - `ticker_details(tickers, start, end)`: daily snapshots (`as_of`) of market cap, share-class and
   weighted shares outstanding, SIC for active CS/ADRC/OS (history only from the first refresh)
 - `tickers(active, types)`, `splits()`, `dividends()`, `financials("income"|"balance"|"cash_flow", tickers, start, end)`,
@@ -75,11 +76,12 @@ Invariants:
 - A 200 answer that is not JSON is retried like a 5xx, then raised as `RestError`, so it fails
   one dataset (or one ticker, one lookup), never the whole job.
 - One writing job per data root: Ingestor's flat, rest, initial, sync, identity and verify
-  --repair hold `_run/writer.lock` (`Ingestor.writer`, reentrant); a second job raises BusyError
+  --repair hold `_run/writer.lock` (`Ingestor.writer`, ocular-implant's WriterLock, reentrant); a second job raises BusyError
   (CLI exit 2) before touching anything. New writing jobs take it too. The stream has its own lock.
   `download_ticks` writes only to the caller's folder, catalogues nothing and takes no lock, so
   a multi-day tick job in another package never blocks the nightly sync; it still obeys the plan.
-- Stored prices are unadjusted; adjustment happens in `_adjust.py` at query time.
+- Stored prices are unadjusted; adjustment happens in `_adjust.py` at query time, with the actions in
+  effect today: an announced split or dividend never moves prices ahead of its day.
 - Timestamps are UTC ns; `date` is the US/Eastern trading date.
 - Minute bars exclude the closing auction print; daily bars include it (verified with trades).
 - Financials: one row per period from Massive, dated by the latest filing; `filing_date` is in

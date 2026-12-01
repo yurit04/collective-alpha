@@ -225,3 +225,41 @@ def test_cost_archive_is_context_only():
     assert c.state == "info" and "adapt run" in c.detail
     c = by_name(_run(adaptation=FakeAdaptation(days=3), conduit_root="/x"))["adaptation-matrix/costs"]
     assert c.state == "info" and c.last == "2026-11-03" and "3 days (recent 3)" in c.detail
+
+
+def test_the_night_expects_what_the_last_run_stored(tmp_path):
+    """Between midnight and the nightly run's ready-by time, the morning's data is not stale; once
+    the run has finished, or ready-by has passed, it is."""
+    from types import SimpleNamespace
+
+    from unicomplex import Settings
+    from unicomplex._checks import ET, synced_day
+
+    def at(h, m=0, day=4):
+        return datetime(2026, 11, day, h, m, tzinfo=ET)
+
+    def runner(*runs):
+        return SimpleNamespace(settings=Settings(), day_runs=lambda now: list(runs))
+
+    wed, tue = date(2026, 11, 4), date(2026, 11, 3)
+    assert synced_day(runner(), at(0, 30), ET) == tue            # Tuesday's run is the latest due
+    assert synced_day(runner(), at(6, 31), ET) == tue            # running
+    assert synced_day(runner({"run_id": "x"}), at(7, 30), ET) == wed   # finished
+    assert synced_day(runner(), at(9, 1), ET) == wed             # should have finished
+    assert synced_day(runner(), at(8, 0, day=9), ET) == date(2026, 11, 7)   # Monday: Saturday's run
+    assert synced_day(runner(), at(1, 0, day=10), ET) == date(2026, 11, 7)  # Tuesday night too
+
+
+def test_status_at_night_is_fresh_after_the_days_run(tmp_path, monkeypatch):
+    import time
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        night = datetime(2026, 11, 5, 5, 0, tzinfo=UTC)          # Thursday 00:00 ET, data through Tuesday
+        c = by_name(_run(now=night, conduit_root=tmp_path))
+        assert c["massive/bars_day"].state == c["finra/short_volume"].state == c["vinculum/market_cap"].state == "ok"
+        late = by_name(_run(now=night + timedelta(hours=10), conduit_root=tmp_path))
+        assert late["massive/bars_day"].state == "stale" and late["massive/bars_day"].expected == "2026-11-04"
+    finally:
+        monkeypatch.undo()
+        time.tzset()

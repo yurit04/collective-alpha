@@ -20,8 +20,9 @@ def tmp_path_for(path: Path) -> Path:
     return path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
 
 
-def write_parquet(df: pl.DataFrame, path: Path, row_group_size: int = ROW_GROUP_SIZE) -> int:
-    """Atomically write `df` to `path`. Returns the file size in bytes."""
+def write_parquet(df: pl.DataFrame, path: Path, row_group_size: int = ROW_GROUP_SIZE,
+                  metadata: dict[str, str] | None = None) -> int:
+    """Atomically write `df` to `path` (with key-value file `metadata`). Returns the size in bytes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = tmp_path_for(path)
     try:
@@ -31,6 +32,7 @@ def write_parquet(df: pl.DataFrame, path: Path, row_group_size: int = ROW_GROUP_
             compression_level=COMPRESSION_LEVEL,
             statistics=True,
             row_group_size=row_group_size,
+            metadata=metadata,
         )
         os.replace(tmp, path)
     finally:

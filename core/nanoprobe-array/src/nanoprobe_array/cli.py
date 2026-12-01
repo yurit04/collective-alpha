@@ -12,6 +12,7 @@ from ocular_implant import (
     fail,
     frame_text,
     json_text,
+    one_writer,
     setup_logging,
     table,
     terminal_width,
@@ -27,6 +28,7 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> N
 
 
 @app.command()
+@one_writer
 def build(years: Annotated[str | None, typer.Option(help="Comma-separated years (default: missing or behind).")] = None,
           workers: Annotated[int, typer.Option(help="Processes, one year each.")] = 4,
           full: Annotated[bool, typer.Option(help="Rebuild every year.")] = False) -> None:

@@ -16,7 +16,7 @@ User docs: README.md in this folder. Design: docs/decisions/0004-vinculum.md.
 
 `Vinculum` methods (reads take `backend="polars"|"pandas"`; tickers and ids go through
 massive-subspace-stream's `ticker_list`: None is everything, an empty list nothing):
-- `build(years=None)`: rebuild everything (~30 s); `check()`: [(name, passed, detail)]; `status()`
+- `build(years=None)`: rebuild everything (~30 s; one build at a time: BusyError, CLI exit 2); `check()`: [(name, passed, detail)]; `status()`
 - `market_cap(tickers, start, end, by="ticker"|"security", primary_only=False, lazy=False)`:
   date, security_id, ticker, type, cik, cik_status, close (raw), volume, dollar_volume,
   split_factor (Massive's, less price-only events), shares (that day's units), shares_end, shares_filed, shares_tag, shares_jump,
@@ -84,6 +84,7 @@ Invariants:
 - Never use a CIK whose status is rejected/missing; never join EDGAR to bars by ticker.
 - Market cap uses only SEC counts with available_from <= date and end >= date - 400 days.
 - `shares_now` is in today's units of the security: market cap = adjusted close x shares_now x basis.
+  Both use the splits in effect today (`security_actions(effective=True)`), never announced ones.
 - Size ranks use `is_primary` rows only (one per company) and `issuer_market_cap`.
 - Safety net (`_build.screen`), all setting `implausible`:
   - any security: median turnover outside PLAUSIBLE (10^-5.5..3 a day) while one SEC count is

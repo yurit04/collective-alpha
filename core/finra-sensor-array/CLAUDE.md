@@ -42,6 +42,8 @@ cli.py        `sensor`
 ```
 
 Invariants:
+- `short_interest`, `short_volume` and `sync` hold the store's writer lock (`Ingestor.writer`,
+  ocular-implant): one at a time, a second one raises BusyError (CLI exit 2).
 - Point in time: short interest is usable from `published_date`, never `settlement_date`; daily
   short volume from the next trading day.
 - Symbols are not identifiers: never join to other data by symbol; go through the security master

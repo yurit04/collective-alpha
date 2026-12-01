@@ -92,8 +92,11 @@ class FakeStore:
                             schema={"as_of": pl.Date, "security_id": pl.String, "ticker": pl.String,
                                     "name": pl.String, "type": pl.String, "cik": pl.String}, orient="row")
 
-    def security_actions(self, kind="splits", security_ids=None):
-        return self._splits
+    def security_actions(self, kind="splits", security_ids=None, effective=False):
+        # An announced split: in effect for neither the prices nor, in the build, the counts.
+        announced = self._splits.head(1).with_columns(pl.lit(date(2099, 1, 4)).alias("execution_date"),
+                                                      pl.lit(10.0).alias("split_to"))
+        return self._splits if effective else pl.concat([self._splits, announced])
 
     def bars(self, tickers=None, start=None, end=None, adjust=None, lazy=False, **_):
         b = self._bars.filter(pl.col("date").is_between(start, end))
@@ -846,7 +849,7 @@ def test_spin_off_recorded_as_a_split_is_price_only(tmp_path):
     assert m["split_factor"].to_list() == pytest.approx([1.0] * m.height)          # real splits only
     assert m["close"].to_list()[0] == pytest.approx(60.0)                          # raw close as traded
     # Per-share values are converted with real splits only.
-    assert v._share_events(["S1", "S20"])["security_id"].to_list() == ["S1"]
+    assert v._share_events(["S1", "S20"])["security_id"].unique().to_list() == ["S1"]
 
 
 def test_price_only_events_need_flat_counts_and_an_odd_ratio():

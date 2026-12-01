@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import polars as pl
+from ocular_implant import WriterLock, exclusive
 
 from ._calendar import add_business_days, business_days, si_published, today_et
 from ._client import FinraClient, FinraError
@@ -81,6 +82,7 @@ class Ingestor:
         self.settings = settings
         self.layout = Layout(settings.data_root)
         self.layout.ensure()
+        self.writer = WriterLock(self.layout.root)
         self._client = client
         self._today = today
 
@@ -171,14 +173,14 @@ class Ingestor:
         return kept
 
     def _record(self, dataset: str, found: dict[str, int], gone: list[str]) -> None:
-        with self.layout.state_lock():
-            state = self.layout.read_state()
-            s = state.setdefault(dataset, {"days": {}, "empty": []})
-            s["days"].update(found)
-            s["empty"] = sorted(set(s["empty"]) | set(gone))
-            self.layout.write_state(state)
+        state = self.layout.read_state()
+        s = state.setdefault(dataset, {"days": {}, "empty": []})
+        s["days"].update(found)
+        s["empty"] = sorted(set(s["empty"]) | set(gone))
+        self.layout.write_state(state)
 
     # ------------------------------------------------------------------ short interest
+    @exclusive
     def short_interest(self, start: Any = None, end: Any = None) -> JobResult:
         """Short interest for every settlement date in [start, end] (default: all since 2017-12)."""
         start, end = _day(start) or SI_START, _day(end) or self._today()
@@ -194,6 +196,7 @@ class Ingestor:
         return result
 
     # ------------------------------------------------------------------ short volume
+    @exclusive
     def short_volume(self, start: Any = None, end: Any = None) -> JobResult:
         """Daily off-exchange short sale volume for every business day in [start, end]
         (default: all since 2009-08)."""
@@ -220,6 +223,7 @@ class Ingestor:
         self._run("short_volume", days, fetch, same_day, SV_SCHEMA, ["date", "symbol"], "date", result, partial)
         return result
 
+    @exclusive
     def sync(self) -> list[JobResult]:
         """Daily catch-up: both datasets from a little before their last stored day."""
         out = []

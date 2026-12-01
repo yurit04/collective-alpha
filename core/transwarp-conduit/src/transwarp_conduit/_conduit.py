@@ -91,7 +91,7 @@ class Conduit:
             acct, a = b.account_id(), b.account()
             pos, orders = b.positions(), b.orders()
         mine = orders.filter(pl.col("order_ref").is_not_null() & pl.col("status").is_in(OPEN_STATES))
-        sheets = sorted(p.name for p in self.journal.sheets.glob("*") if p.is_dir()) if self.journal.sheets.exists() else []
+        sheets = self.journal.sheet_ids()
         return {"account": mask(acct), "paper": is_paper(acct), "port": self.s.port,
                 "net_liquidation": a.get("net_liquidation"), "cash": a.get("cash"),
                 "gross_position_value": a.get("gross_position_value"), "positions": pos.height,
@@ -181,6 +181,7 @@ class Conduit:
         if "date" in targets.columns and targets["date"].n_unique() > 1:
             raise ConduitError("targets hold several dates; pass one rebalance")
         on = _day(on) or self.today()
+        dated = _day(targets["date"][0]) if "date" in targets.columns and targets.height else None
         targets = targets.filter(pl.col("weight").is_not_null() & (pl.col("weight") != 0))
         tids = set(targets["security_id"].to_list())
         with self.session() as b:
@@ -213,6 +214,12 @@ class Conduit:
         if mkt.height and prior.height and mkt["price_date"].max() < prior["date"].max():
             warnings.append(f"newest price is from {mkt['price_date'].max()}, before the last session "
                             f"{prior['date'].max()} ahead of {on}: is the market data up to date?")
+        if dated and prior.height and dated < prior["date"].max():
+            late = prior.filter(pl.col("date") > dated).height
+            warnings.append(f"the targets are dated {dated}, {late} session(s) before the last one ahead of {on}"
+                            if dated >= prior["date"].min() else f"the targets are dated {dated}, long before {on}")
+        elif dated and dated > on:
+            warnings.append(f"the targets are dated {dated}, after {on}")
         tickers = dict(contracts.select("security_id", "ticker").iter_rows())
         for r in mkt.filter(pl.col("split_factor").is_null() | (pl.col("split_factor") != 1)).sort("security_id").iter_rows(named=True):
             name = tickers.get(r["security_id"]) or r["security_id"]

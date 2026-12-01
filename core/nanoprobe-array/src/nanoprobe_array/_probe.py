@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 import polars as pl
 from massive_subspace_stream import ticker_list
+from ocular_implant import WriterLock, exclusive
 
 from ._bars import grid, resample
 from ._clock import clock, parse_freq
@@ -58,6 +59,7 @@ class Nanoprobe:
 
     def __init__(self, root: Path | str | None = None, store=None, vinculum=None):
         self.root = Path(root).expanduser() if root else default_root()
+        self.writer = WriterLock(self.root)
         self._store, self._vinculum = store, vinculum
 
     @property
@@ -286,6 +288,7 @@ class Nanoprobe:
             raise FileNotFoundError("no minute bars stored. See massive-subspace-stream's README")
         return date.fromisoformat(cov["first"][0]), date.fromisoformat(cov["last"][0])
 
+    @exclusive
     def build(self, years: Iterable[int] | None = None, workers: int = 4, full: bool = False) -> dict:
         """Build the daily summaries, one file per year.
 

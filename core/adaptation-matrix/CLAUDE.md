@@ -71,7 +71,7 @@ cli.py        `adapt`
 Invariants:
 - Never hold massive-subspace-stream's writer lock: tick files come from
   `Ingestor.download_ticks` into `_work/` and are deleted after the day; a run never blocks the
-  nightly sync. One run at a time (`_run/run.lock`).
+  nightly sync. One run at a time (`_run/run.lock`, ocular-implant's WriterLock).
 - On a plan without trades and quotes (Starter since 2026-11-13) the archive is closed: a run
   checks `closed()` before the lock and records nothing, so days it cannot download never show
   up as failed. An injected ingestor without `settings` (tests) counts as entitled.

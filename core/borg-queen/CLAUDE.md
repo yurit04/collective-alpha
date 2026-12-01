@@ -21,7 +21,7 @@ User docs: README.md in this folder. Design: docs/decisions/0009-borg-queen.md.
 | `Portfolio(optimizer, engine=None)` | `.build(alpha, start=None, end=None, lag=1, benchmark=None)` -> (weights for Engine.run, diagnostics); benchmark: date, security_id, weight (latest on or before each rebalance) |
 
 `RiskModel` methods:
-- `build(start="2011-01-01", end=None, settings=None)` -> info (~30 s); `status()`; `check()`
+- `build(start="2011-01-01", end=None, settings=None)` -> info (~30 s; one at a time: BusyError, CLI exit 2); `status()`; `check()`
 - reads: `months()`, `exposures(on=None)`, `factor_returns(start, end)`, `residuals(start, end)`,
   `factor_cov(on, annualize=False)`, `specific_var(on)` (daily units; month-end model on or before `on`)
 - `predict(weights[, on])` -> date, model_date, total_vol, factor_vol, specific_vol, covered, uncovered

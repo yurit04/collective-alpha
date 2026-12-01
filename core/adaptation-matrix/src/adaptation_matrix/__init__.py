@@ -11,9 +11,11 @@ Public API:
     MEASURE_VERSION
 """
 
+from ocular_implant import BusyError
+
 from ._calibrate import Calibration, FittedSpread
 from ._config import ConfigError, Settings, load_settings
-from ._layout import BusyError, NothingMeasured
+from ._layout import NothingMeasured
 from ._measure import DayBlock, measure_block
 from ._run import MEASURE_VERSION, RunResult
 from ._schedule import schedule

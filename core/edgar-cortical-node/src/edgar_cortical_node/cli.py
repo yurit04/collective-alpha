@@ -13,6 +13,7 @@ from ocular_implant import (
     frame_text,
     job_rows,
     json_text,
+    one_writer,
     setup_logging,
     size,
     table,
@@ -71,6 +72,7 @@ def init() -> None:
 
 
 @app.command()
+@one_writer
 def backfill(
     force: Annotated[bool, typer.Option(help="Reload even if the bulk file has not changed.")] = False,
     download: Annotated[bool, typer.Option(help="Download the bulk file (else re-parse the stored one).")] = True,
@@ -86,6 +88,7 @@ def backfill(
 
 
 @app.command()
+@one_writer
 def profiles(
     force: Annotated[bool, typer.Option(help="Reload even if the file has not changed.")] = False,
     download: Annotated[bool, typer.Option(help="Download submissions.zip (else re-parse the stored one).")] = True,
@@ -101,6 +104,7 @@ def profiles(
 
 
 @app.command()
+@one_writer
 def sync() -> None:
     """Re-fetch companies that filed since the last sync (full reload once a month)."""
     from ._ingest import Ingestor
@@ -109,6 +113,7 @@ def sync() -> None:
 
 
 @app.command()
+@one_writer
 def series() -> None:
     """Rebuild the materialized series and share counts from the facts (also done by backfill
     and sync); reads are then instant instead of rebuilding from facts."""

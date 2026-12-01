@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import polars as pl
+from ocular_implant import WriterLock, exclusive
 
 from ._estimate import design, factor_cov, regressions, specific_var
 from ._styles import FACTORS, STYLES, build_exposures, signals
@@ -58,6 +59,7 @@ class RiskModel:
 
     def __init__(self, root: Path | str | None = None, processor=None, engine=None):
         self.root = Path(root).expanduser() if root else default_root()
+        self.writer = WriterLock(self.root)
         self._processor, self._engine = processor, engine
         self._tables: dict[str, pl.DataFrame] = {}
         self._cov: dict[date, np.ndarray] = {}
@@ -80,6 +82,7 @@ class RiskModel:
         return self._engine
 
     # ------------------------------------------------------------------ build
+    @exclusive
     def build(self, start: Any = "2011-01-01", end: Any = None, settings: RiskSettings | None = None) -> dict:
         """Estimate everything from `start` and write it under the data root (overwrites)."""
         st = settings or RiskSettings()

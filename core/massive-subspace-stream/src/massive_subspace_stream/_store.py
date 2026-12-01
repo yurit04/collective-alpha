@@ -167,13 +167,22 @@ class Store:
             df = df.filter(pl.col("security_id").is_in(ids))
         return self._out(df.lazy(), backend, False)
 
+    @staticmethod
+    def _effective(actions: pl.DataFrame, day: str) -> pl.DataFrame:
+        """The actions in effect today (ET): `adjust=` never applies an announced one ahead of it."""
+        return actions.filter(pl.col(day) <= today_et()) if day in actions.columns else actions
+
     def security_actions(self, kind: Literal["splits", "dividends"] = "splits", security_ids=None,
-                         backend: Backend = "polars"):
-        """Splits or dividends mapped to securities (what `adjust=` uses): security_id, ticker,
-        execution_date / ex_dividend_date, split_from, split_to / cash_amount, factor, ..."""
+                         backend: Backend = "polars", effective: bool = False):
+        """Splits or dividends mapped to securities: security_id, ticker, execution_date /
+        ex_dividend_date, split_from, split_to / cash_amount, factor, ... Announced ones are
+        included; effective=True keeps those in effect today, the ones `adjust=` uses (pass it
+        when counts are converted to the units of adjusted prices)."""
         if kind not in ("splits", "dividends"):
             raise ValueError("kind must be 'splits' or 'dividends'")
         df = self._require_identity(kind)
+        if effective:
+            df = self._effective(df, "execution_date" if kind == "splits" else "ex_dividend_date")
         ids = ticker_list(security_ids)
         if ids is not None:
             df = df.filter(pl.col("security_id").is_in(ids))
@@ -200,7 +209,8 @@ class Store:
                   nothing). Case: see `ticker_list` ("aapl" is AAPL, TpC is not TPC).
         start/end inclusive trading dates ('YYYY-MM-DD', date, datetime, Timestamp).
         freq      '1d' (daily) or '1min'. Other bar sizes belong in feature packages.
-        adjust    None (raw, as traded), 'splits', or 'all' (splits + dividends = total return).
+        adjust    None (raw, as traded), 'splits', or 'all' (splits + dividends = total return):
+                  the actions in effect today, so the latest close is the price as traded.
                   With a security master, factors follow the security, not the symbol.
         session   minute bars only: 'regular' (exchange hours, early closes respected),
                   'extended' (pre/post market), or 'all'.
@@ -256,12 +266,16 @@ class Store:
             if self._identity("splits") is None or (adjust == "all" and self._identity("dividends") is None):
                 warnings.warn("the security master has no mapped splits/dividends yet, so adjust="
                               f"{adjust!r} leaves prices unadjusted. Run: subspace identity build", stacklevel=2)
-            div_table = dividend_factor_table_from_steps(self._identity_or_empty("dividends")) \
+            div_table = dividend_factor_table_from_steps(self._effective(self._identity_or_empty("dividends"),
+                                                                         "ex_dividend_date")) \
                 if adjust == "all" else None
-            split_table = split_factor_table(self._identity_or_empty("splits"), key="security_id")
+            split_table = split_factor_table(self._effective(self._identity_or_empty("splits"), "execution_date"),
+                                             key="security_id")
             lf = adjust_with_tables(lf, adjust, split_table, div_table, key="security_id")
         elif adjust:
-            lf = adjust_bars(lf, adjust, self._reference_frame("splits"),
+            # Massive's dividend factors are cumulative (announced ones included, for every bar
+            # alike), so only the splits are cut off here.
+            lf = adjust_bars(lf, adjust, self._effective(self._reference_frame("splits"), "execution_date"),
                              self._reference_frame("dividends") if adjust == "all" else None)
         lf = lf.sort("security_id", "timestamp") if by == "security" else lf.sort("ticker", "timestamp")
         if columns:

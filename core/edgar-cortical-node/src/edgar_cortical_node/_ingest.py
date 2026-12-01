@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
+from ocular_implant import WriterLock, exclusive
 
 from ._client import (
     BULK_URL,
@@ -104,6 +105,7 @@ class Ingestor:
         self.settings = settings
         self.layout = Layout(settings.data_root)
         self.layout.ensure()
+        self.writer = WriterLock(self.layout.root)
         self._client = client
 
     @property
@@ -113,6 +115,7 @@ class Ingestor:
         return self._client
 
     # ------------------------------------------------------------------ bulk
+    @exclusive
     def bulk(self, force: bool = False, download: bool = True) -> JobResult:
         result = JobResult("bulk")
         state = self.layout.read_state()
@@ -199,6 +202,7 @@ class Ingestor:
             raise BulkFileError(f"{what}: the bulk file holds {found:,} companies, {have:,} are stored; not loaded")
 
     # ------------------------------------------------------------------ materialized series
+    @exclusive
     def series(self) -> JobResult:
         """Build `series.parquet` (every item, first-filed policy) and `shares.parquet` for all
         companies from the facts, stamped with the facts version they came from, so that
@@ -225,6 +229,7 @@ class Ingestor:
         return result
 
     # ------------------------------------------------------------------ profiles
+    @exclusive
     def profiles(self, force: bool = False, download: bool = True) -> JobResult:
         """Company profiles and name histories from the SEC's bulk submissions.zip (~1.6 GB)."""
         result = JobResult("profiles")
@@ -270,6 +275,7 @@ class Ingestor:
         result.note = f"{prof.height:,} companies with periodic reports or tickers"
         return result
 
+    @exclusive
     def refresh_profiles(self, ciks: list[str]) -> list[str]:
         """Re-fetch submissions for some CIKs and replace their profile and names. Returns failed CIKs."""
         if not ciks or not self.layout.profiles_file.exists():
@@ -313,6 +319,7 @@ class Ingestor:
             return []
         return sorted(idx.filter(pl.col("form").is_in(sorted(FINANCIAL_FORMS)))["cik"].unique().to_list())
 
+    @exclusive
     def refresh_ciks(self, ciks: list[str]) -> tuple[int, list[str]]:
         """Re-fetch company facts for some CIKs and replace their rows. Returns (rows, failed)."""
         if not ciks:
@@ -381,6 +388,7 @@ class Ingestor:
         failed = self.refresh_profiles(ciks)
         return note + (f"{len(ciks) - len(failed)} profile(s) refreshed" if ciks else "")
 
+    @exclusive
     def sync(self, through: date | None = None) -> JobResult:
         state = self.layout.read_state()
         if not state.get("bulk_loaded_at"):

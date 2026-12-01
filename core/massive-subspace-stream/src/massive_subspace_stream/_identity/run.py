@@ -60,13 +60,15 @@ def snapshot_dates(end: date) -> list[date]:
 
 
 def ensure_snapshots(layout: Layout, catalog: Catalog, client, end: date, workers: int = 4) -> int:
-    """Download month-end snapshots that are not stored yet. Returns how many were fetched."""
-    have = set(catalog.partition_keys(SNAPSHOT_DATASET))
+    """Download month-end snapshots that are not stored yet. Returns how many were fetched. An
+    empty answer (every month end lists thousands of tickers) is not one: asked for again next time."""
+    have = {p["partition"] for p in catalog.partitions(SNAPSHOT_DATASET) if p["rows"]}
     todo = [d for d in snapshot_dates(end) if d.isoformat() not in have]
     if not todo:
         return 0
     log.info("snapshots: %d month-end(s) to fetch (%s .. %s)", len(todo), todo[0], todo[-1])
     by_year: dict[int, list[date]] = {}
+    fetched = 0
     for d in todo:
         by_year.setdefault(d.year, []).append(d)
     for year, days in sorted(by_year.items()):
@@ -75,10 +77,15 @@ def ensure_snapshots(layout: Layout, catalog: Catalog, client, end: date, worker
         df = pl.concat(frames, how="vertical_relaxed") if frames else pl.DataFrame(schema=SNAPSHOT_SCHEMA)
         path = layout.snapshot_file(year)
         _, nbytes = upsert_parquet(path, df, ["as_of", "ticker"], ["as_of", "ticker"])
-        catalog.mark_many(SNAPSHOT_DATASET, [(d.isoformat(), f.height, 0) for d, f in zip(days, frames)],
+        got = [(d.isoformat(), f.height, 0) for d, f in zip(days, frames) if f.height]
+        for d, f in zip(days, frames):
+            if f.is_empty():
+                log.warning("snapshot %s: Massive answered with no tickers; asked for again next time", d)
+        fetched += len(got)
+        catalog.mark_many(SNAPSHOT_DATASET, got,
                           source="/v3/reference/tickers?date=")
-        log.info("snapshots %d: %d month(s), %s rows", year, len(days), f"{df.height:,}")
-    return len(todo)
+        log.info("snapshots %d: %d month(s), %s rows", year, len(got), f"{df.height:,}")
+    return fetched
 
 
 def _read(paths: list[Path], schema: dict | None = None) -> pl.DataFrame:

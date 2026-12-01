@@ -189,7 +189,9 @@ class LiveWriter:
         return written
 
     def compact(self, now: datetime | None = None) -> int:
-        """Merge part files from finished hours into hour-YYYYMMDDHH.parquet."""
+        """Merge part files from finished hours into hour-YYYYMMDDHH.parquet. The hour file names
+        the parts it holds (file metadata), so parts a crash left after the merge are not merged
+        again."""
         now = now or datetime.now(UTC)
         current = f"{now:%Y%m%d%H}"
         merged = 0
@@ -204,10 +206,14 @@ class LiveWriter:
                     groups[hour].append(f)
             for hour, parts in groups.items():
                 target = day_dir / f"hour-{hour}.parquet"
-                frames = [pl.read_parquet(p) for p in sorted(parts)]
+                done: list[str] = []
                 if target.exists():
-                    frames.insert(0, pl.read_parquet(target))
-                write_parquet(pl.concat(frames, how="diagonal_relaxed"), target)
+                    done = json.loads(pl.read_parquet_metadata(target).get("parts", "[]"))
+                new = [p for p in sorted(parts) if p.name not in done]
+                if new:
+                    frames = ([pl.read_parquet(target)] if target.exists() else []) + [pl.read_parquet(p) for p in new]
+                    write_parquet(pl.concat(frames, how="diagonal_relaxed"), target,
+                                  metadata={"parts": json.dumps(done + [p.name for p in new])})
                 for p in parts:
                     p.unlink(missing_ok=True)
                 merged += 1

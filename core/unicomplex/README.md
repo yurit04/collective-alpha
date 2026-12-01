@@ -31,8 +31,8 @@ A fresh machine is built by `tools/bootstrap.sh` and taken back to nothing by `t
 
 - A failed step does not stop the rest (vinculum rebuilds from whatever is stored); the run
   exits 1 and `collective status` shows it as stale with the failed steps.
-- If another Massive job holds the writer lock, `subspace sync` is retried every 5 minutes for
-  up to 2 hours.
+- If another job holds a store's writer lock (a backfill or build by hand), its step is retried
+  every 5 minutes for up to 2 hours.
 - One run at a time: a second `collective run` while one is going exits 0 and does nothing.
 - A full run that succeeded in the last 3 hours makes `run` a no-op; `--force` runs anyway.
 - `--only massive,vinculum` or `--skip queen` run part of it (partial runs don't count as the

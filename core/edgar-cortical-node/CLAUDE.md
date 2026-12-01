@@ -55,6 +55,8 @@ cli.py        `cortical`
 ```
 
 Invariants:
+- Every job that writes (`bulk`, `series`, `profiles`, `refresh_*`, `sync`) holds the store's writer lock
+  (`Ingestor.writer`, ocular-implant); a second one raises BusyError (CLI exit 2).
 - Facts are never edited: a re-fetch replaces all rows of that CIK; only exact duplicates are dropped.
 - `series.parquet` / `shares.parquet` are a cache of `build_tables()` (policy "first", every
   company). Anything that changes the facts (`bulk`, `refresh_ciks`) increments `facts_version`

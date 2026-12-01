@@ -146,7 +146,7 @@ store.securities(tickers="FB")                   # every security that used FB, 
 store.security_master("GOOG")                    # ticker x validity window -> security_id
 store.universe("2015-06-30", types=["CS"])       # point-in-time types and names (FB is Facebook here)
 store.security_attributes("BBG000MM2P62")        # month-end attributes (name, type, CIK) of a security
-store.security_actions("splits")                 # splits as mapped to securities (what adjust= uses)
+store.security_actions("splits", effective=True)  # splits in effect today, by security (what adjust= uses)
 ```
 
 Once built, the master is used automatically:

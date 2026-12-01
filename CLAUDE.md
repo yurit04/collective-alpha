@@ -40,7 +40,7 @@ Current core graph:
 
 | Package | Purpose | Depends on |
 |---|---|---|
-| `ocular-implant` | How the CLIs print: aligned tables, Polars frames without shape/type rows, numbers with separators and units, ET times, the `--json` layout, one logging setup, short errors instead of tracebacks | nothing in repo |
+| `ocular-implant` | How the CLIs print: aligned tables, Polars frames without shape/type rows, numbers with separators and units, ET times, the `--json` layout, one logging setup, short errors instead of tracebacks; the writer lock of every store | nothing in repo |
 | `massive-subspace-stream` | Massive market data: backfill, live stream, queries, security master | ocular-implant |
 | `edgar-cortical-node` | SEC EDGAR company facts: point-in-time fundamentals (31 items) and share counts by CIK | ocular-implant |
 | `finra-sensor-array` | FINRA short interest (from 2017-12) and daily short sale volume (from 2009-08), with publication dates | ocular-implant |

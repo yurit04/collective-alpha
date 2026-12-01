@@ -15,7 +15,7 @@ User docs: README.md in this folder. Design: docs/decisions/0010-transwarp-condu
 | `OrderSheet` | `.orders`, `.to_send`, `.unmanaged`, `.issues`, `.warnings`, `.status`, `.summary()`, `.save/.load` |
 | `make_orders(targets, held, contracts, market, capital, limits, costs, shortable, drop_blocked)` | pure order rules -> (orders, issues, warnings) |
 | `ContractBook(root, store, max_age_days)` | `.resolve(ids, on, broker, refresh)`, `.by_con_id()`, `.overrides()` |
-| `Journal(root)` | sheets, `.submitted()`, `.fills()`, `.events()` |
+| `Journal(root)` | sheets, `.sheet_ids()` (by creation time), `.submitted()`, `.executions()` (all), `.fills()` (those that count: IB's corrections replace what they correct), `.events()` |
 | `names_match`, `ib_symbol`, `is_paper`, `positions_hash`, `ConduitError`, `ENV_ROOT` | helpers |
 
 `Conduit` methods: `status()`, `holdings()` (managed positions as weights, for Optimizer w0),

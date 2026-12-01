@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
 import shutil
 import signal
@@ -44,6 +45,8 @@ from ocular_implant import duration, table
 
 from ._config import Settings, load_settings
 
+log = logging.getLogger("unicomplex")
+
 
 @dataclass(frozen=True)
 class Step:
@@ -60,13 +63,15 @@ class Step:
 STEPS: tuple[Step, ...] = (
     Step("massive", ("subspace", "sync"), busy_exit=2, timeout_minutes=240,
          note="bars, flat files, reference data and the security master through yesterday"),
-    Step("edgar", ("cortical", "sync"), timeout_minutes=240, note="SEC company facts filed since the last sync"),
-    Step("finra", ("sensor", "sync"), timeout_minutes=30, note="FINRA short interest and daily short sale volume"),
-    Step("vinculum", ("vinculum", "build"), timeout_minutes=60, needs=("massive", "edgar", "finra"),
+    Step("edgar", ("cortical", "sync"), busy_exit=2, timeout_minutes=240,
+         note="SEC company facts filed since the last sync"),
+    Step("finra", ("sensor", "sync"), busy_exit=2, timeout_minutes=30,
+         note="FINRA short interest and daily short sale volume"),
+    Step("vinculum", ("vinculum", "build"), busy_exit=2, timeout_minutes=60, needs=("massive", "edgar", "finra"),
          note="market cap, universes and the joins (runs even if a sync failed)"),
-    Step("nanoprobe", ("nanoprobe", "build"), timeout_minutes=180, needs=("massive", "vinculum"),
+    Step("nanoprobe", ("nanoprobe", "build"), busy_exit=2, timeout_minutes=180, needs=("massive", "vinculum"),
          note="intraday summaries for the years behind the minute bars"),
-    Step("queen", ("queen", "build"), timeout_minutes=60, needs=("massive", "vinculum"),
+    Step("queen", ("queen", "build"), busy_exit=2, timeout_minutes=60, needs=("massive", "vinculum"),
          note="the risk model, rebuilt from 2011"),
 )
 EXIT_NOT_FOUND = 127
@@ -165,13 +170,21 @@ def _subprocess(argv: list[str], out: Callable[[str], None], timeout: float | No
     """Run `argv` in its own process group, passing each output line to `out`. `timeout` is in
     seconds of awake time; past it the group is stopped and StepTimeout raised."""
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                            process_group=0)
+                            encoding="utf-8", errors="replace", process_group=0)
     assert proc.stdout is not None
     stream = proc.stdout
 
     def pump() -> None:
+        # Read to the end whatever happens to the lines: a step whose pipe is full waits for ever.
+        broken = False
         for line in stream:
-            out(line.rstrip("\n"))
+            if broken:
+                continue
+            try:
+                out(line.rstrip("\n"))
+            except Exception as exc:  # noqa: BLE001 - a full disk or a closed terminal
+                broken = True
+                log.warning("cannot write a step's output any more (%s: %s)", type(exc).__name__, exc)
 
     reader = threading.Thread(target=pump, name="step-output", daemon=True)
     reader.start()

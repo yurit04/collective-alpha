@@ -104,3 +104,11 @@ Power Nap bursts; `status` still said ok afterwards, and nothing told anyone. Th
   stale or missing store), through `osascript`: no credentials, nothing to configure.
   Rejected: e-mail or phone push (credentials in the environment, an outside service) for now;
   `_notify.after_run` takes a `send` function if one is wanted later.
+
+## Addendum, 2026-11-30: one writer per store
+Only Massive's store had a writer lock: `vinculum build` by hand during the nightly one, or two EDGAR
+syncs, could overwrite each other's files or state. Every store now has one (`WriterLock` in
+ocular-implant, `<root>/_run/writer.lock`), every nightly step exits 2 when it is held and is retried
+as before. It lives in ocular-implant because that is the one package all of them already declare;
+a copy in each would have been six locks to keep alike. Massive's and adaptation-matrix's own were
+replaced by it (the lock files are the same).

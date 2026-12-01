@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import os
 from datetime import date, datetime
 from pathlib import Path
 
@@ -104,3 +105,53 @@ def test_cli_dates_and_errors_go_through_ocular_implant():
                     if "day_option" not in ast.unparse(arg.annotation or ast.Constant(None)):
                         bad.append(f"{f.relative_to(ROOT)}: {fn.name}({arg.arg}) without day_option")
     assert found >= 20 and not bad, bad
+
+
+def test_every_store_has_one_writer_and_its_cli_exits_2_when_busy(tmp_path):
+    """Each store's writing jobs hold `<root>/_run/writer.lock`; a nightly step waits for exit 2."""
+    from types import SimpleNamespace
+
+    from ocular_implant import BusyError, WriterLock
+    from unicomplex._runner import STEPS
+
+    assert all(s.busy_exit == 2 for s in STEPS)
+    jobs = [("edgar_cortical_node._ingest", "Ingestor", ["bulk", "series", "profiles", "refresh_profiles",
+                                                         "refresh_ciks", "sync"]),
+            ("finra_sensor_array._ingest", "Ingestor", ["short_interest", "short_volume", "sync"]),
+            ("massive_subspace_stream._ingest.backfill", "Ingestor", ["sync"]),
+            ("vinculum._store", "Vinculum", ["build"]), ("nanoprobe_array._probe", "Nanoprobe", ["build"]),
+            ("borg_queen._model", "RiskModel", ["build"])]
+    for module, cls, methods in jobs:
+        for m in methods:
+            job = getattr(getattr(importlib.import_module(module), cls), m)
+            fake = SimpleNamespace(writer=WriterLock(tmp_path))
+            with WriterLock(tmp_path)("other"), pytest.raises(BusyError):
+                job(fake, [])
+
+
+def test_the_example_config_lists_every_setting_at_its_default(tmp_path, monkeypatch):
+    """collective.toml.example, uncommented, loads in every package and changes nothing but the
+    lines that only show a form (a contact e-mail, an account, ...)."""
+    import re
+    from dataclasses import fields
+
+    text = (ROOT / "collective.toml.example").read_text()
+    on = re.sub(r"^# (\w+ = )", r"\1", text, flags=re.M)
+    path = tmp_path / "collective.toml"
+    path.write_text(on)
+    for var in [v for v in os.environ if v.endswith("_DATA_ROOT") or v.startswith("TRANSWARP_")]:
+        monkeypatch.delenv(var)
+    examples = {"edgar_cortical_node": {"user_agent"}, "transwarp_conduit": {"account", "capital"},
+                "massive_subspace_stream": {"plan", "stream_channels", "stream_watchlist", "stream_watchlist_channels"},
+                "unicomplex": {"step_timeout_minutes"}}
+    sections = re.findall(r"^\[(\w+)\]", on, flags=re.M)
+    assert {"unicomplex", "transwarp_conduit", "adaptation_matrix"} <= set(sections)
+    for name in sections:
+        load = importlib.import_module(f"{name}._config").load_settings
+        empty = tmp_path / "empty.toml"
+        empty.write_text("")
+        got, default = load(config_file=path), load(config_file=empty)
+        listed = {f.name for f in fields(default)} & set(re.findall(r"^(\w+) = ", on, flags=re.M))
+        skip = {"config_file", "data_root", "root", "env_file"} | examples.get(name, set())
+        for f in listed - skip:
+            assert getattr(got, f) == getattr(default, f), f"[{name}] {f}"

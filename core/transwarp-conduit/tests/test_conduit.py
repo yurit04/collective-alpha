@@ -727,3 +727,72 @@ def test_cli_unknown_sheet_is_a_short_error(tmp_path, monkeypatch):
         r = run.invoke(cli.app, command)
         assert r.exit_code == 1 and r.output.strip() == f"no order sheet nosuchsheet; the latest: {sheet.sheet_id}"
     assert run.invoke(cli.app, ["plan", "--on", "tomorrow"]).exit_code == 2
+
+
+def test_a_corrected_execution_counts_once(tmp_path):
+    """IB reports a correction as a second execution: same id, the number at its end one higher."""
+    j = Journal(tmp_path)
+    row = {"exec_id": "0000e0d5.66c31a5f.01.01", "time": MORNING, "account": "DU1", "con_id": 1, "symbol": "X",
+           "side": "BOT", "shares": 100.0, "price": 10.0, "commission": 0.35, "order_id": 1, "perm_id": 1, "order_ref": "s"}
+    schema = sim().executions().schema
+    other = {**row, "exec_id": "0000e0d5.66c31a60.01.01", "shares": 5.0}
+    assert j.record_fills(pl.DataFrame([row, other], schema=schema)) == 2
+    fixed = {**row, "exec_id": "0000e0d5.66c31a5f.01.02", "price": 10.1}
+    assert j.record_fills(pl.DataFrame([row, fixed, other], schema=schema)) == 1
+    got = j.fills().sort("shares")
+    assert got["shares"].to_list() == [5.0, 100.0] and got["price"].to_list() == [10.0, 10.1]
+    assert j.executions().height == 3                                   # nothing is dropped from the journal
+    assert j.record_fills(pl.DataFrame([row, fixed, other], schema=schema)) == 0
+
+
+def test_the_last_sheet_is_the_last_planned(tmp_path):
+    b = sim()
+    ids = [conduit(tmp_path, b, clock=MORNING + timedelta(minutes=m)).plan(targets(AAPL=0.02 + m / 1000)).sheet_id
+           for m in range(6)]
+    c = conduit(tmp_path, b)
+    assert c.journal.sheet_ids() == ids and sorted(ids) != ids          # hashes do not follow the clock
+    assert c.status()["last_sheet"] == ids[-1]
+
+
+def test_a_sheet_cut_off_while_saved_is_no_sheet(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    c = conduit(tmp_path)
+    s = c.plan(targets(AAPL=0.02))
+    s.status, real = "submitted", Path.write_text
+
+    def cut(self, text, *a, **k):
+        real(self, text[:10])
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(Path, "write_text", cut)
+    with pytest.raises(OSError):
+        s.save(c.journal.sheets)
+    monkeypatch.undo()
+    assert c.sheet(s.sheet_id).status == "planned"                      # the sheet saved before, whole
+    (c.journal.sheets / "20261103-aaaaaa").mkdir()                      # a folder without sheet.json
+    assert c.journal.sheet_ids() == [s.sheet_id]
+
+
+def test_plan_warns_about_targets_of_another_day(tmp_path):
+    c = conduit(tmp_path)
+    prior = c.store.sessions(DAY - timedelta(days=10), DAY - timedelta(days=1))["date"].to_list()
+
+    def warned(d):
+        w = c.plan(targets(AAPL=0.02).with_columns(pl.lit(d).alias("date"))).warnings
+        return [x for x in w if "the targets are dated" in x]
+
+    assert warned(prior[-1]) == warned(DAY) == []
+    assert warned(prior[-3]) == [f"the targets are dated {prior[-3]}, 2 session(s) before the last one ahead of {DAY}"]
+    assert warned(DAY - timedelta(days=200)) == [f"the targets are dated {DAY - timedelta(days=200)}, long before {DAY}"]
+    assert warned(DAY + timedelta(days=1)) == [f"the targets are dated {DAY + timedelta(days=1)}, after {DAY}"]
+
+
+def test_cli_reconcile_of_an_unknown_sheet_is_a_short_error(tmp_path, monkeypatch):
+    from transwarp_conduit import cli
+    from typer.testing import CliRunner
+
+    c = conduit(tmp_path, sim())
+    monkeypatch.setattr(cli, "_conduit", lambda: c)
+    r = CliRunner().invoke(cli.app, ["reconcile", "nosuchsheet"])
+    assert r.exit_code == 1 and r.output.startswith("no order sheet nosuchsheet")

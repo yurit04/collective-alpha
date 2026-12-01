@@ -16,13 +16,14 @@ from ocular_implant import (
     fail,
     frame_text,
     json_text,
+    one_writer,
     setup_logging,
     table,
     terminal_width,
 )
 
 from ._config import ConfigError, Settings, load_settings
-from ._layout import BusyError, Layout, NothingMeasured
+from ._layout import Layout, NothingMeasured
 
 app = typer.Typer(help="adaptation-matrix: transaction costs measured from trades and quotes.",
                   no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -91,6 +92,7 @@ def plan(
 
 
 @app.command()
+@one_writer
 def run(
     end: Annotated[str | None, typer.Option(callback=day_option, help="Last day of the schedule (default yesterday).")] = None,
     sets: Annotated[str | None, typer.Option(help="Comma-separated sets: recent, sample, event.")] = None,
@@ -100,10 +102,7 @@ def run(
     """Download, measure and keep scheduled days (long: ~15 minutes per recent day). Resumable."""
     _file_log()
     m = _matrix()
-    try:
-        res = m.run(end=end, sets=sets.split(",") if sets else None, limit=limit, days=day)
-    except BusyError as exc:
-        fail(str(exc), 2)
+    res = m.run(end=end, sets=sets.split(",") if sets else None, limit=limit, days=day)
     typer.echo(res.line())
     for d, err in res.failed.items():
         typer.secho(f"  {d}: {err}", fg=typer.colors.YELLOW)
@@ -112,13 +111,11 @@ def run(
 
 
 @app.command("measure-stored")
+@one_writer
 def measure_stored(day: Annotated[str, typer.Argument(callback=day_option, help="Trading date YYYY-MM-DD.")]) -> None:
     """Measure a day whose full trades and quotes are already in the Massive store (no download)."""
     _file_log()
-    try:
-        rec = _matrix().measure_stored(day)
-    except BusyError as exc:
-        fail(str(exc), 2)
+    rec = _matrix().measure_stored(day)
     typer.echo(json.dumps(rec, indent=1, default=str))
 
 

@@ -12,6 +12,7 @@ from ocular_implant import (
     duration,
     et_time,
     json_text,
+    one_writer,
     setup_logging,
     table,
     terminal_width,
@@ -27,6 +28,7 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> N
 
 
 @app.command()
+@one_writer
 def build(start: Annotated[str, typer.Option(callback=day_option, help="First month of exposures.")] = "2011-01-01",
           top: Annotated[int, typer.Option(help="Estimation universe: top N companies.")] = 1000) -> None:
     """Estimate the risk model from `start` and write it under the data root."""

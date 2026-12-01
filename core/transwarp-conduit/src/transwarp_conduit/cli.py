@@ -169,8 +169,7 @@ def _sheet(c, sheet_id: str):
     try:
         return c.sheet(sheet_id)
     except FileNotFoundError:
-        root = c.journal.sheets
-        latest = sorted(p.name for p in root.glob("*") if p.is_dir())[-5:] if root.exists() else []
+        latest = c.journal.sheet_ids()[-5:]
         fail(f"no order sheet {sheet_id}" + (f"; the latest: {', '.join(reversed(latest))}" if latest
                                               else " (none planned yet: `conduit plan`)"))
 
@@ -209,7 +208,9 @@ def fills() -> None:
 @app.command()
 def reconcile(sheet_id: str) -> None:
     """Expected against actual positions for a sheet, and fill prices against the decision price."""
-    r = _run(lambda: _conduit().reconcile(sheet_id))
+    c = _conduit()
+    _sheet(c, sheet_id)
+    r = _run(lambda: c.reconcile(sheet_id))
     bad = r.filter((pl.col("diff") != 0) | (pl.col("unfilled") != 0))
     typer.echo(f"{r.height} names, {int((r['diff'] != 0).sum())} position mismatches, "
                f"{int((r['unfilled'] != 0).sum())} not fully filled, "

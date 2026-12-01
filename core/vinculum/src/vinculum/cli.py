@@ -16,6 +16,7 @@ from ocular_implant import (
     frame_text,
     job_rows,
     json_text,
+    one_writer,
     setup_logging,
     size,
     table,
@@ -58,6 +59,7 @@ def main(
 
 
 @app.command()
+@one_writer
 def build(
     years: Annotated[str | None, typer.Option(help="Only rewrite these market-cap years, e.g. 2024,2025.")] = None,
 ) -> None:

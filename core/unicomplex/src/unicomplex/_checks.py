@@ -4,6 +4,7 @@ nothing here writes or connects to a broker. A store that is missing or unreadab
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -12,6 +13,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from ocular_implant import et_time, json_text, table
+
+log = logging.getLogger("unicomplex")
 
 ET = ZoneInfo("America/New_York")
 STATES = ("ok", "stale", "info", "missing")
@@ -78,6 +81,17 @@ def _vs(last: date | None, expected: date | None) -> str:
 
 
 # ---------------------------------------------------------------------------- Massive
+def synced_day(runner, now: datetime, tz=None) -> date:
+    """The day the stores should have been synced on: today once its nightly run has finished or
+    its `ready_by` has passed, the scheduled day before until then (so a status read at night does
+    not call last morning's data stale)."""
+    s = runner.settings
+    due = last_scheduled(now, s.run_hour, s.run_minute, tz, grace_minutes=0)
+    if now < ready_at(due, s, tz) and not runner.day_runs(now):
+        due = last_scheduled(due, s.run_hour, s.run_minute, tz, grace_minutes=1)
+    return min(due.date(), today_et(now))
+
+
 def last_trading_day(store, today: date) -> date:
     """The most recent completed session before `today` (what a morning sync should hold)."""
     days = store.trading_days(today - timedelta(days=14), today - timedelta(days=1))
@@ -85,9 +99,8 @@ def last_trading_day(store, today: date) -> date:
     return days[-1]
 
 
-def massive_checks(store, today: date, now: datetime) -> list[Check]:
+def massive_checks(store, expected: date, now: datetime) -> list[Check]:
     out: list[Check] = []
-    expected = last_trading_day(store, today)
     cov = {r["dataset"]: r for r in store.coverage().iter_rows(named=True)}
     for ds in ("bars_day", "bars_minute"):
         last = _date(cov.get(ds, {}).get("last"))
@@ -199,7 +212,7 @@ def conduit_checks(root: Path) -> list[Check]:
     from transwarp_conduit import Journal, OrderSheet
 
     j = Journal(root)
-    ids = sorted(p.name for p in j.sheets.glob("*") if p.is_dir()) if j.sheets.exists() else []
+    ids = j.sheet_ids()
     if not ids:
         return [Check("transwarp-conduit", "orders", "info", detail="no order sheets yet")]
     sheet = OrderSheet.load(j.sheets, ids[-1])
@@ -314,19 +327,27 @@ def collect(massive=None, edgar=None, finra=None, vinculum=None, risk=None, cond
 
         return massive if massive is not None else Store()
 
-    store = None
+    store, synced = None, today
+    try:
+        if runner is None:
+            from ._runner import Runner
+
+            runner = Runner()
+        synced = synced_day(runner, now)
+    except Exception:  # noqa: BLE001 - reported by the nightly check below
+        log.debug("no schedule", exc_info=True)
     try:
         store = _massive()
-        expected_session = last_trading_day(store, today)
-        checks += _guard("massive", "bars", lambda: massive_checks(store, today, now))
+        expected_session = last_trading_day(store, synced)
+        checks += _guard("massive", "bars", lambda: massive_checks(store, expected_session, now))
     except Exception as exc:  # noqa: BLE001
         checks.append(Check("massive", "bars", "missing", detail=f"{type(exc).__name__}: {exc}"))
-        expected_session = today - timedelta(days=1)
+        expected_session = synced - timedelta(days=1)
 
     def _edgar():
         from edgar_cortical_node import EdgarStore
 
-        return edgar_checks(edgar if edgar is not None else EdgarStore(), today)
+        return edgar_checks(edgar if edgar is not None else EdgarStore(), synced)
 
     def _finra():
         from finra_sensor_array import FinraStore

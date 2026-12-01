@@ -356,3 +356,26 @@ def test_no_dividends_still_gives_a_typed_table():
     closes = pl.LazyFrame(schema={"security_id": pl.String, "date": pl.Date, "close": pl.Float64})
     out = mapped_dividends(pl.DataFrame(), master, secs, closes)
     assert out.height == 0 and {"security_id", "ex_dividend_date", "cash_amount", "factor"} <= set(out.columns)
+
+
+def test_an_empty_month_end_snapshot_is_asked_for_again(settings, monkeypatch):
+    from massive_subspace_stream._catalog import Catalog
+    from massive_subspace_stream._identity import run as idrun
+    from massive_subspace_stream._identity.fetch import SNAPSHOT_SCHEMA
+    from massive_subspace_stream._layout import Layout
+
+    layout = Layout(settings.data_root)
+    layout.ensure()
+    catalog = Catalog(layout.catalog_path)
+    a, b = date(2024, 1, 31), date(2024, 2, 29)
+    answers = {a: pl.DataFrame(schema=SNAPSHOT_SCHEMA),
+               b: pl.DataFrame([{"as_of": b, "ticker": "SPY"}], schema=SNAPSHOT_SCHEMA)}
+    monkeypatch.setattr(idrun, "snapshot_dates", lambda end: [a, b])
+    asked = []
+    monkeypatch.setattr(idrun, "fetch_snapshot", lambda client, d: asked.append(d) or answers[d])
+    assert idrun.ensure_snapshots(layout, catalog, None, b) == 1 and sorted(asked) == [a, b]
+    answers[a] = pl.DataFrame([{"as_of": a, "ticker": "SPY"}], schema=SNAPSHOT_SCHEMA)
+    asked.clear()
+    assert idrun.ensure_snapshots(layout, catalog, None, b) == 1 and asked == [a]
+    assert pl.read_parquet(layout.snapshot_file(2024))["as_of"].to_list() == [a, b]
+    assert idrun.ensure_snapshots(layout, catalog, None, b) == 0

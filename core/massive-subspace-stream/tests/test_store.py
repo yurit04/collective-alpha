@@ -274,3 +274,29 @@ def test_identity_show_keeps_the_case_of_a_preferred(preferred, settings, monkey
     assert out.exit_code == 0 and "BBG2:TpCw" in out.output and "BBG1:TPC" not in out.output
     assert "BBG1:TPC" in CliRunner().invoke(cli.app, ["identity", "show", "tpc"]).output
     assert "BBG2:TpCw" in CliRunner().invoke(cli.app, ["identity", "show", "BBG2:TpCw"]).output
+
+
+def test_adjustment_stops_at_the_actions_in_effect_today(preferred, monkeypatch):
+    """An announced split or dividend does not move the price history before its day."""
+    import massive_subspace_stream._store as m
+
+    layout, d, ids = preferred.layout, date(2024, 11, 29), ["BBG1:TPC", "BBG2:TpCw"]
+    write_parquet(pl.DataFrame({"security_id": ids, "ticker": ["TPC", "TpC"],
+                                "execution_date": [date(2024, 12, 10), date(2024, 12, 20)],
+                                "split_from": [1.0, 1.0], "split_to": [2.0, 4.0]}), layout.identity_file("splits"))
+    write_parquet(pl.DataFrame({"security_id": ids, "ticker": ["TPC", "TpC"], "factor": [0.5, 0.8],
+                                "ex_dividend_date": [date(2024, 12, 10), date(2024, 12, 20)],
+                                "cash_amount": [1.0, 1.0]}), layout.identity_file("dividends"))
+
+    def closes(today, adjust):
+        monkeypatch.setattr(m, "today_et", lambda: today)
+        store = m.Store(settings=preferred.settings)
+        assert store.security_actions("splits").height == store.security_actions("dividends").height == 2
+        n = store.security_actions("splits", effective=True).height
+        assert n == store.security_actions("dividends", effective=True).height
+        return n, store.bars(["TPC", "TpC"], start=d, end=d, adjust=adjust)["close"].to_list()
+
+    assert closes(date(2024, 12, 9), "splits") == (0, [25.0, 18.0]) == closes(date(2024, 12, 9), "all")
+    assert closes(date(2024, 12, 10), "splits") == (1, [12.5, 18.0])
+    assert closes(date(2024, 12, 10), "all") == (1, [6.25, 18.0])
+    assert closes(date(2024, 12, 20), "splits") == (2, [12.5, 4.5])

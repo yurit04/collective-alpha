@@ -53,7 +53,7 @@ def test_flush_keeps_rows_when_a_write_fails(settings, monkeypatch):
     real = st.write_parquet
     calls = {"n": 0}
 
-    def flaky(df, path):
+    def flaky(df, path, **_):
         calls["n"] += 1
         if calls["n"] == 1:
             raise OSError("No space left on device")
@@ -164,3 +164,35 @@ def test_stream_status_when_not_running(settings):
     from massive_subspace_stream import Store
 
     assert Store(settings=settings).stream_status() == {"running": False}
+
+
+def test_compaction_after_a_crash_does_not_store_rows_twice(settings, monkeypatch):
+    """The hour file is written, then its parts are removed: parts a crash left in between are
+    not merged again, and a part that came after them is."""
+    from pathlib import Path
+
+    layout = Layout(settings.data_root)
+    writer = LiveWriter(layout)
+    for i in range(2):
+        writer.add({"ev": "A", "sym": "SPY", "s": T0 + i * 1000, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1})
+        writer.flush(now=datetime(2024, 12, 2, 14, 31 + i, tzinfo=UTC))
+    day_dir, later = layout.live_dir("bars_1s", date(2024, 12, 2)), datetime(2024, 12, 2, 15, 1, tzinfo=UTC)
+    real = Path.unlink
+
+    def crash(self, *a, **k):
+        if self.name.startswith("part-"):
+            raise KeyboardInterrupt
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "unlink", crash)
+    try:
+        writer.compact(later)
+    except KeyboardInterrupt:
+        pass
+    monkeypatch.undo()
+    assert len(list(day_dir.glob("part-*.parquet"))) == 2               # left by the crash
+    writer.add({"ev": "A", "sym": "SPY", "s": T0 + 9000, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1})
+    writer.flush(now=datetime(2024, 12, 2, 14, 59, tzinfo=UTC))
+    writer.compact(later)
+    assert [f.name for f in day_dir.glob("*.parquet")] == ["hour-2024120214.parquet"]
+    assert pl.read_parquet(live_files(day_dir)).height == 3

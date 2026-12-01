@@ -57,10 +57,14 @@ class OrderSheet:
     def save(self, directory: Path) -> Path:
         d = Path(directory) / self.sheet_id
         d.mkdir(parents=True, exist_ok=True)
-        self.orders.write_parquet(d / "orders.parquet")
-        self.unmanaged.write_parquet(d / "unmanaged.parquet")
         meta = {k: v for k, v in asdict(self).items() if k not in ("orders", "unmanaged")}
-        (d / "sheet.json").write_text(json.dumps(meta, default=str, indent=1))
+        # Each file whole or not at all, sheet.json last: without it there is no sheet.
+        for name, write in (("orders.parquet", self.orders.write_parquet),
+                            ("unmanaged.parquet", self.unmanaged.write_parquet),
+                            ("sheet.json", lambda p: p.write_text(json.dumps(meta, default=str, indent=1)))):
+            tmp = d / f".{name}.tmp"
+            write(tmp)
+            tmp.replace(d / name)
         return d
 
     @classmethod

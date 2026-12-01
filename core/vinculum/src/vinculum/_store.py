@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 import polars as pl
 from massive_subspace_stream import ticker_list
+from ocular_implant import WriterLock, exclusive
 
 from ._config import Settings, load_settings
 from ._layout import Layout
@@ -48,6 +49,7 @@ class Vinculum:
                  store=None, edgar=None, finra=None):
         self.settings = settings or load_settings()
         self.layout = Layout(root or self.settings.data_root)
+        self.writer = WriterLock(self.layout.root)
         self._store, self._edgar, self._finra = store, edgar, finra
 
     def __repr__(self) -> str:
@@ -126,6 +128,7 @@ class Vinculum:
         return [found.get(t) or t for t in tickers]
 
     # ------------------------------------------------------------------ built tables
+    @exclusive
     def build(self, years: list[int] | None = None) -> dict[str, Any]:
         """Rebuild every table from the Massive and EDGAR stores (about half a minute)."""
         from ._build import build

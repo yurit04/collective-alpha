@@ -12,8 +12,10 @@ Public API (import only these from other packages):
     BusyError      another job is writing to the data root (nothing was done)
 """
 
+from ocular_implant import BusyError
+
 from ._config import ConfigError, Settings, load_settings
-from ._ingest.backfill import BusyError, Ingestor, JobResult
+from ._ingest.backfill import Ingestor, JobResult
 from ._ingest.stream import StreamService
 from ._store import Store
 from ._symbols import ticker_list

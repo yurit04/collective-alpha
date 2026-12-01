@@ -46,13 +46,20 @@ class Journal:
                                    pl.lit(datetime.now(UTC)).cast(SUBMITTED["submitted_at"]).alias("submitted_at"))
         self._write(pl.concat([self.submitted(), rows.select(list(SUBMITTED)).cast(SUBMITTED)]), self.orders_path)
 
-    def fills(self) -> pl.DataFrame:
+    def executions(self) -> pl.DataFrame:
+        """Every execution journaled, those IB has corrected since included."""
         return pl.read_parquet(self.fills_path) if self.fills_path.exists() else pl.DataFrame(schema=FILLS)
+
+    def fills(self) -> pl.DataFrame:
+        """The executions that count. IB corrects one by reporting it again under the same id with
+        the next number at its end (...01.01, then ...01.02): the last one stands."""
+        base, n = pl.col("exec_id").str.replace(r"\.\d+$", ""), pl.col("exec_id").str.extract(r"\.(\d+)$").cast(pl.Int64)
+        return self.executions().filter(n.is_null() | (n == n.max().over("account", base)))
 
     def record_fills(self, fills: pl.DataFrame) -> int:
         """Add executions not seen before (by exec_id), and the commission of those first seen
         without one (IB reports it after the execution). Returns how many were new."""
-        old, fills = self.fills(), fills.select(list(FILLS)).cast(FILLS)
+        old, fills = self.executions(), fills.select(list(FILLS)).cast(FILLS)
         new = fills.filter(~pl.col("exec_id").is_in(old["exec_id"].to_list()))
         late = fills.filter(pl.col("commission").is_not_null()).unique("exec_id", keep="last")
         known = old.join(late.select("exec_id", pl.col("commission").alias("__late")), on="exec_id", how="left",
@@ -61,6 +68,14 @@ class Journal:
         if new.height or not known.equals(old):
             self._write(pl.concat([known, new]).sort("time"), self.fills_path)
         return new.height
+
+    def sheet_ids(self) -> list[str]:
+        """The saved sheets, oldest first by creation time (an id is a date and a hash, so names do
+        not order the sheets of one day)."""
+        found = []
+        for p in self.sheets.glob("*/sheet.json"):
+            found.append((datetime.fromisoformat(json.loads(p.read_text())["created_at"]), p.parent.name))
+        return [name for _, name in sorted(found)]
 
     def started(self) -> set[str]:
         """Sheets whose orders began to be sent (journaled before the first one goes out)."""

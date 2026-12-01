@@ -26,7 +26,7 @@ massive-subspace-stream's `ticker_list`: None is everything, an empty list nothi
   `tickers` added to it; nothing = every security that traded
 - `clock(start, end, freq)`, `auctions(tickers, start, end, by)` (open_auction, close_auction,
   prev_close, prev_date), `universe(on, top, size, types)`
-- `summaries(tickers, start, end, columns, lazy)`, `build(years=None, workers=4, full=False)`, `status()`
+- `summaries(tickers, start, end, columns, lazy)`, `build(years=None, workers=4, full=False)` (one at a time: BusyError, CLI exit 2), `status()`
 
 CLI: `nanoprobe build [--years] [--workers] [--full] | status [--json] | show TICKER DATE [--freq]`.
 

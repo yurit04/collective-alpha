@@ -43,3 +43,48 @@
 # start_year = 2003                # first year of the market-cap table
 # build_hour = 7                   # launchd nightly build (local), Tue-Sat, after both syncs
 # build_minute = 45
+
+[transwarp_conduit]
+# root = "~/market_data/transwarp_conduit"   # order sheets, orders, fills, events (never deleted)
+# host = "127.0.0.1"
+# port = 4002                      # IB Gateway paper 4002 (live 4001); TWS paper 7497 (live 7496)
+# client_id = 17
+# account = "DU1234567"            # the IB account id expected; required for live orders
+# live = false                     # allow a live account at all (`submit --live` is needed as well)
+# capital = 100000                 # dollars run by the strategy (default: the account's net liquidation)
+# order_type = "MOC"               # MOC | MKT
+# cutoff_minutes = 15              # send market-on-close orders at least this long before the close
+# contract_max_age_days = 30       # check a cached IB contract again after this
+# timeout = 10
+
+[transwarp_conduit.limits]         # checks of an order sheet; weights are fractions of capital
+# max_weight = 0.03                # |weight| per name after the trade
+# max_gross = 2.1
+# max_net = 0.10                   # long-only: 1.05
+# max_turnover = 2.5
+# max_order_usd = 250000
+# max_participation = 0.10         # |trade| / 21-day average dollar volume
+# min_trade_usd = 200              # smaller trades are skipped (closing a position never is)
+# min_trade_weight = 0.0005
+
+[adaptation_matrix]
+# data_root = "~/market_data/adaptation_matrix"
+# max_store_gb = 480               # a run stops before the store grows past this
+# disk_margin_gb = 50
+# keep_top = 1000                  # matched trades kept for this many largest companies ...
+# keep_etfs = 100                  # ... and this many ETFs
+# recent_months = 6                # the every-day window that ends at the last session
+# chunk_quotes = 25000000          # quote rows measured at once (~2.5 GB of memory per 25M)
+
+[unicomplex]
+# data_root = "~/market_data/unicomplex"
+# run_hour = 6                     # the nightly run (local time), Tue-Sat; after a change:
+# run_minute = 30                  #   `collective service install --replace`
+# catch_up_times = ["08:30", "10:30", "12:30", "14:30", "18:30"]   # re-run what is left to do
+# ready_by = "09:00"               # a run finishing later is late (status, notification)
+# require_ac = true                # macOS: no steps on battery
+# notify = true
+# busy_retry_minutes = 5           # another job holds a store's writer lock: retried ...
+# busy_wait_minutes = 120          # ... this long
+# skip_if_ok_hours = 3
+# step_timeout_minutes = { edgar = 240 }   # per step; 0 = no limit
