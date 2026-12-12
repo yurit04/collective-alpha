@@ -1,5 +1,5 @@
 import gzip
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import polars as pl
 import pyarrow.parquet as pq
@@ -7,19 +7,29 @@ import pytest
 from massive_subspace_stream import Ingestor
 from massive_subspace_stream._datasets.flat import convert_ticks, read_bars_csv
 
-from .conftest import FakeFlatClient, bars_csv, day_rows, minute_rows
+from .conftest import FakeFlatClient, bars_csv, day_rows, minute_rows, ns
 
 D1, D2, D3 = date(2024, 1, 2), date(2024, 1, 3), date(2025, 1, 2)
 
 
-def test_read_bars_csv_types_and_eastern_date(tmp_path):
+def test_read_bars_csv_types_and_file_date(tmp_path):
     path = tmp_path / "d.csv.gz"
     path.write_bytes(bars_csv(day_rows(D1, {"AAPL": 10.0, "A": 5.0})))
-    df = read_bars_csv(path)
+    df = read_bars_csv(path, D1)
     assert df.columns == ["ticker", "date", "timestamp", "open", "high", "low", "close", "volume", "transactions"]
     assert df["ticker"].to_list() == ["A", "AAPL"]
     assert df["date"].unique().to_list() == [D1]
     assert str(df.schema["timestamp"]) == "Datetime(time_unit='ns', time_zone='UTC')"
+
+
+def test_overnight_bars_belong_to_the_files_day(tmp_path):
+    """Since 2026-12-07 a file's day starts at 21:00 ET the evening before: the day bar and the
+    overnight minutes carry the previous calendar day's timestamp, but the file's trading day."""
+    mon, sun_9pm = date(2026, 12, 7), ns(datetime(2026, 12, 7, 2, 0))           # 21:00 ET Sunday
+    path = tmp_path / "m.csv.gz"
+    path.write_bytes(bars_csv([("AAPL", 10, 1, 1, 1, 1, sun_9pm, 1), *minute_rows(mon)]))
+    df = read_bars_csv(path, mon)
+    assert df["date"].unique().to_list() == [mon]
 
 
 def test_convert_trades_filters_and_parses(tmp_path):
@@ -67,6 +77,24 @@ def test_day_bars_backfill_is_resumable_and_merges_years(settings):
     assert not any(ing.layout.root.joinpath("raw").rglob("*.gz"))  # raw files cleaned up
 
 
+def test_verify_finds_and_removes_stray_day_bars(settings):
+    """Rows dated a day the catalogue does not list (the old timestamp rule put the 2026-12-07
+    session under Sunday 12-06) are stray: verify reports them, --repair deletes only them."""
+    from massive_subspace_stream._storage import write_parquet
+
+    ing, _ = make_ingestor(settings)
+    ing.flat("bars_day", "2024-01-01", "2024-01-03")
+    path = ing.layout.bars_day_file(2024)
+    stored = pl.read_parquet(path)
+    sunday = stored.filter(pl.col("date") == D1).with_columns(pl.lit(date(2023, 12, 31)).alias("date"))
+    write_parquet(pl.concat([sunday, stored]), path)
+    report = ing.verify("bars_day", "2023-12-29", "2024-01-03")
+    assert (report["stray"], report["broken"]) == (["2023-12-31"], [])
+    assert ing.verify("bars_day", "2023-12-29", "2024-01-03", repair=True)["stray"] == ["2023-12-31"]
+    assert sorted(pl.read_parquet(path)["date"].unique().to_list()) == [D1, D2]
+    assert ing.verify("bars_day", "2023-12-29", "2024-01-03")["stray"] == []
+
+
 def test_disk_guard_uses_the_margin_setting(settings):
     from dataclasses import replace
 
@@ -82,12 +110,12 @@ def test_minute_backfill_and_verify(settings):
     ing, flat = make_ingestor(settings)
     r = ing.flat("bars_minute", "2024-01-01", "2024-01-31", workers=2)
     assert (r.done, r.rows) == (2, 6)
-    assert ing.verify("bars_minute") == {"missing": [], "broken": [], "unrepairable": []}
+    assert ing.verify("bars_minute") == {"missing": [], "broken": [], "unrepairable": [], "stray": []}
     ing.layout.bars_minute_file(D2).unlink()
     assert ing.verify("bars_minute")["broken"] == ["2024-01-03"]
     ing.verify("bars_minute", repair=True)
     assert ing.layout.bars_minute_file(D2).exists()
-    assert ing.verify("bars_minute") == {"missing": [], "broken": [], "unrepairable": []}
+    assert ing.verify("bars_minute") == {"missing": [], "broken": [], "unrepairable": [], "stray": []}
 
 
 def test_tick_coverage_union(settings):

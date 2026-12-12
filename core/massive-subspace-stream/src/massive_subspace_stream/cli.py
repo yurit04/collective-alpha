@@ -277,20 +277,23 @@ def verify(
     dataset: Annotated[str, typer.Option(help=f"One of: {', '.join(FLAT_DATASETS)}.")] = "bars_minute",
     start: Annotated[str | None, typer.Option(callback=day_option)] = None,
     end: Annotated[str | None, typer.Option(callback=day_option)] = None,
-    repair: Annotated[bool, typer.Option(help="Re-download missing or broken days.")] = False,
+    repair: Annotated[bool, typer.Option(help="Re-download missing or broken days; remove stray ones.")] = False,
 ) -> None:
     """Find days that are missing from the store or whose files are damaged."""
     if dataset not in FLAT_DATASETS:
         fail(f"unknown dataset '{dataset}'; choose from {', '.join(FLAT_DATASETS)}")
     report = _ingestor().verify(dataset, start, end, repair=repair)
-    for kind in ("missing", "broken", "unrepairable"):
+    for kind in ("missing", "broken", "unrepairable", "stray"):
         days = report[kind]
-        if kind == "unrepairable" and not days:
+        if kind in ("unrepairable", "stray") and not days:
             continue
         preview = ", ".join(days[:10]) + (" ..." if len(days) > 10 else "")
         typer.echo(f"{kind}: {len(days)} day(s){': ' + preview if days else ''}")
     if report["unrepairable"]:
         typer.echo(f"Unrepairable days are outside the {_settings().plan} plan; restore them from a backup.")
+    if report["stray"]:
+        typer.echo("Stray days hold rows no downloaded day accounts for"
+                   + ("; they were removed." if repair else "; --repair removes them."))
     if set(report["missing"] + report["broken"]) - set(report["unrepairable"]) and not repair:
         typer.echo("Run again with --repair to fix them.")
 

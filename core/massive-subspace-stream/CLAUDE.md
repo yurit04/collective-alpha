@@ -9,7 +9,7 @@ User docs: README.md in this folder.
 |---|---|
 | `Store(root=None, settings=None)` | all reads; see below |
 | `load_settings(config_file=None, **overrides)` / `Settings` | resolved configuration |
-| `Ingestor(settings)` | `.flat(dataset, start, end, tickers)`, `.rest(names, full)`, `.rest_defaults()`, `.initial()`, `.sync()`, `.verify()` -> {missing, broken, unrepairable}, `.identity(fetch)`; for other packages' tick jobs: `.tick_files(kind, start, end)` -> [(day, bytes)], `.download_ticks(kind, day, dest_dir)` -> .csv.gz path, `.convert_ticks(kind, src, dest, tickers)` -> rows |
+| `Ingestor(settings)` | `.flat(dataset, start, end, tickers)`, `.rest(names, full)`, `.rest_defaults()`, `.initial()`, `.sync()`, `.verify()` -> {missing, broken, unrepairable, stray}, `.identity(fetch)`; for other packages' tick jobs: `.tick_files(kind, start, end)` -> [(day, bytes)], `.download_ticks(kind, day, dest_dir)` -> .csv.gz path, `.convert_ticks(kind, src, dest, tickers)` -> rows |
 | `StreamService(settings, channels, watchlist, watch_channels)` | `await .run()`; prefer the CLI |
 | `ticker_list(tickers)` | tickers as a caller typed them -> list; None stays None (everything), an empty list stays empty (nothing); only all-lowercase names are upper-cased |
 | `ConfigError`, `BusyError`, `JobResult` | errors (BusyError: another job holds the writer lock) / job summaries |
@@ -82,7 +82,9 @@ Invariants:
   a multi-day tick job in another package never blocks the nightly sync; it still obeys the plan.
 - Stored prices are unadjusted; adjustment happens in `_adjust.py` at query time, with the actions in
   effect today: an announced split or dividend never moves prices ahead of its day.
-- Timestamps are UTC ns; `date` is the US/Eastern trading date.
+- Timestamps are UTC ns; `date` is the trading day of the flat file a bar came from, never
+  derived from the timestamp: since the 2026-12-07 session a file starts at 21:00 ET the evening
+  before (overnight session, in `session="extended"`). Decision 0021.
 - Minute bars exclude the closing auction print; daily bars include it (verified with trades).
 - Financials: one row per period from Massive, dated by the latest filing; `filing_date` is in
   the storage key so re-filed versions accumulate. Not point-in-time before the first download.

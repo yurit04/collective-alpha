@@ -43,7 +43,8 @@ What the plan setting changes:
 - **Downloads start at the plan's limit.** Older days are never requested, and a day of a
   dataset the plan lacks is skipped.
 - **`verify` lists days the plan can't repair** as `unrepairable`. Restore those from a
-  backup, since they can't be downloaded again.
+  backup, since they can't be downloaded again. For `bars_day` it also lists `stray` dates:
+  rows no downloaded day accounts for, which `--repair` deletes.
 - **The stream connects to the plan's feed and subscribes only to channels the plan has.**
   A real-time `MASSIVE_WS_URL` left over from a bigger plan is replaced by the delayed feed.
 - **A refused login stops the stream service instead of restarting it every 30 seconds.**

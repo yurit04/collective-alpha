@@ -213,7 +213,8 @@ class Store:
                   the actions in effect today, so the latest close is the price as traded.
                   With a security master, factors follow the security, not the symbol.
         session   minute bars only: 'regular' (exchange hours, early closes respected),
-                  'extended' (pre/post market), or 'all'.
+                  'extended' (pre/post market, and from the 2026-12-07 session the overnight
+                  session from 21:00 ET the evening before, dated to the next trading day), or 'all'.
         include_live  minute bars only: append live-stream bars for days not yet in the official files.
         by        'ticker': rows traded under these symbols (a reused symbol returns several
                   securities; tell them apart with `security_id`).

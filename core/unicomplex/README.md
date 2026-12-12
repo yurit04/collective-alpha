@@ -110,7 +110,7 @@ can act on it. It only reads.
 
 | Source | Check | Fresh when |
 |---|---|---|
-| massive | `bars_day`, `bars_minute` | the last stored day is the last completed NYSE session before today (the 06:30 sync) |
+| massive | `bars_day`, `bars_minute` | the last stored day is the last completed NYSE session before today (the 06:30 sync); for `bars_day` read from the rows of the last two weeks, which must all fall on trading days (else `subspace verify --dataset bars_day --repair`) |
 | massive | `stream` | the stream service is running and, in market hours, has received a message in the last 30 minutes |
 | edgar | `facts` | `sync_through` is within 3 days of today (the sync runs Tue-Sat through yesterday) |
 | edgar | `series` | the materialized series were built from the current facts (`cortical series`) |

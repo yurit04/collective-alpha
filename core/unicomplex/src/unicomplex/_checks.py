@@ -22,6 +22,7 @@ EDGAR_SYNC_SLACK_DAYS = 3        # the sync runs Tue-Sat through yesterday: Mond
 SHORT_INTEREST_MAX_DAYS = 26     # two settlement cycles plus FINRA's 7-business-day publication lag
 RISK_MODEL_MAX_DAYS = 45         # month ends; rebuilt by the nightly run (or by hand)
 STREAM_QUIET_MINUTES = 30        # a running stream without a message this long (in market hours)
+BAR_DATES_LOOKBACK_DAYS = 14     # daily-bar dates checked against the calendar
 
 
 @dataclass
@@ -99,13 +100,37 @@ def last_trading_day(store, today: date) -> date:
     return days[-1]
 
 
+def day_bar_dates(store, expected: date, now: datetime) -> tuple[date | None, list[date]]:
+    """The last trading day the daily bars hold rows for, and the dates of the last two weeks
+    whose rows fall on no trading day. Read from the bars, not the catalogue: rows dated by a
+    wrong rule (the 2026-12-07 overnight session under Sunday 12-06) leave the catalogue
+    complete while the newest day has no rows."""
+    start = expected - timedelta(days=BAR_DATES_LOOKBACK_DAYS)
+    stored = {_date(d) for d in store.bars(start=start, end=today_et(now), columns=["date"])["date"].unique()}
+    trading = {_date(d) for d in store.trading_days(start, today_et(now))}
+    last = max(stored & trading, default=None)
+    return last, sorted(stored - trading)
+
+
 def massive_checks(store, expected: date, now: datetime) -> list[Check]:
     out: list[Check] = []
     cov = {r["dataset"]: r for r in store.coverage().iter_rows(named=True)}
     for ds in ("bars_day", "bars_minute"):
         last = _date(cov.get(ds, {}).get("last"))
-        out.append(Check("massive", ds, _vs(last, expected), _iso(last), _iso(expected),
-                         f"{cov[ds]['partitions']} days stored" if ds in cov else "not downloaded"))
+        detail = f"{cov[ds]['partitions']} days stored" if ds in cov else "not downloaded"
+        state = _vs(last, expected)
+        if ds == "bars_day" and ds in cov:
+            stored, stray = day_bar_dates(store, expected, now)
+            mismatch = stored != last
+            if mismatch:
+                detail += f"; catalogued through {_iso(last)}, rows through {_iso(stored)}"
+                last, state = stored, _vs(stored, expected)
+            if stray:
+                state = "stale"
+                detail += f"; rows dated on non-trading days {', '.join(map(_iso, stray))}"
+            if stray or mismatch:
+                detail += " (`subspace verify --dataset bars_day --repair`)"
+        out.append(Check("massive", ds, state, _iso(last), _iso(expected), detail))
     st = store.stream_status()
     ls = st.get("last_status") or {}
     last_msg = ls.get("last_message_at")

@@ -31,12 +31,17 @@ def weekdays(a, b):
 
 
 class FakeMassive:
-    def __init__(self, last=YESTERDAY, running=True, last_message=None):
+    def __init__(self, last=YESTERDAY, running=True, last_message=None, rows_through=None, stray=()):
         self.last, self.running = last, running
         self.last_message = last_message or (NOW - timedelta(minutes=1)).isoformat()
+        self.rows_through, self.stray = rows_through or last, list(stray)
 
     def trading_days(self, start, end):
         return weekdays(start, end)
+
+    def bars(self, start, end, columns):
+        days = [d for d in weekdays(start, min(end, self.rows_through)) + self.stray if start <= d <= end]
+        return pl.DataFrame({"date": days}, schema={"date": pl.Date}).select(columns)
 
     def coverage(self):
         return pl.DataFrame({"dataset": ["bars_day", "bars_minute", "tickers"], "partitions": [5825, 5825, 1],
@@ -169,6 +174,18 @@ def test_monday_expects_friday_and_edgar_slack():
                         conduit_root="/nonexistent", now=monday))
     assert c["massive/bars_day"].state == "ok" and c["edgar/facts"].state == "ok" and c["finra/short_volume"].state == "ok"
     assert c["transwarp-conduit/orders"].state == "info" and "no order sheets" in c["transwarp-conduit/orders"].detail
+
+
+def test_day_bars_on_non_trading_days_or_short_of_the_catalogue_are_stale():
+    """The catalogue said 2026-12-11 was stored while the rows, dated a day early, ended on
+    12-10 and one sat on a Sunday: status reads the dates of the rows."""
+    c = by_name(_run(massive=FakeMassive(rows_through=date(2026, 11, 2), stray=[date(2026, 11, 1)]),
+                     conduit_root="/x"))["massive/bars_day"]
+    assert c.state == "stale" and c.last == "2026-11-02"
+    assert "catalogued through 2026-11-03, rows through 2026-11-02" in c.detail
+    assert "non-trading days 2026-11-01" in c.detail and "verify --dataset bars_day --repair" in c.detail
+    fresh = by_name(_run(conduit_root="/x"))["massive/bars_day"]
+    assert fresh.state == "ok" and "verify" not in fresh.detail
 
 
 def test_quiet_stream_in_market_hours_is_stale():

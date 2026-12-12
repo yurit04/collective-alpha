@@ -3,8 +3,11 @@
 Canonical schemas (prices are unadjusted, timestamps are UTC nanoseconds):
 
 bars (day and minute):
-    ticker, date (US/Eastern trading date), timestamp (bar start),
+    ticker, date (the trading day of the file), timestamp (bar start),
     open, high, low, close, volume, transactions
+    Since the 2026-12-07 session a file's day starts at 21:00 ET the evening before (the
+    overnight session): those minute bars and the day bar's timestamp fall on the previous
+    calendar day, so the date comes from the file, never from the timestamp.
 trades:
     ticker, sip_timestamp, participant_timestamp, trf_timestamp, price, size,
     exchange, conditions (list[int16]), correction, id, sequence_number, tape, trf_id
@@ -19,6 +22,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import polars as pl
@@ -27,8 +31,6 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 
 from .._storage import COMPRESSION, COMPRESSION_LEVEL, ROW_GROUP_SIZE, tmp_path_for
-
-ET_ZONE = "America/New_York"
 
 
 @dataclass(frozen=True)
@@ -105,13 +107,13 @@ def _int_list(col: str) -> pl.Expr:
     return pl.when(pl.col(col) != "").then(pl.col(col)).str.split(",").cast(pl.List(pl.Int16)).alias(col)
 
 
-def read_bars_csv(path: Path) -> pl.DataFrame:
-    """Parse a day/minute aggregates CSV (.csv or .csv.gz)."""
+def read_bars_csv(path: Path, day: date) -> pl.DataFrame:
+    """Parse the day/minute aggregates CSV (.csv or .csv.gz) of trading day `day`."""
     df = pl.read_csv(path, schema_overrides=BAR_CSV_SCHEMA)
     ts = pl.from_epoch(pl.col("window_start"), time_unit="ns").dt.replace_time_zone("UTC")
     return df.select(
         pl.col("ticker"),
-        ts.dt.convert_time_zone(ET_ZONE).dt.date().alias("date"),
+        pl.lit(day, pl.Date).alias("date"),
         ts.alias("timestamp"),
         "open",
         "high",

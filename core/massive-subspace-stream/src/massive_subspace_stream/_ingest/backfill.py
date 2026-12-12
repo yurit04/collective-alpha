@@ -274,7 +274,7 @@ class Ingestor:
 
     def _ingest_minute_file(self, f: RemoteFile, _tickers) -> tuple[int, int]:
         raw = self._download(f)
-        df = read_bars_csv(raw)
+        df = read_bars_csv(raw, f.day)
         nbytes = write_parquet(df, self.layout.bars_minute_file(f.day))
         self.catalog.mark("bars_minute", f.day.isoformat(), df.height, nbytes, source=f.key)
         self._cleanup(raw)
@@ -297,7 +297,7 @@ class Ingestor:
 
         def fetch(f: RemoteFile) -> pl.DataFrame:
             raw = self._download(f)
-            df = read_bars_csv(raw)
+            df = read_bars_csv(raw, f.day)
             self._cleanup(raw)
             return df
 
@@ -591,14 +591,16 @@ class Ingestor:
     def verify(self, dataset: str, start: Any = None, end: Any = None, repair: bool = False) -> dict[str, list[str]]:
         """Compare the catalog with the bucket and the files on disk.
 
-        Returns {"missing": [...], "broken": [...], "unrepairable": [...]} as ISO dates; with
-        repair=True the affected days are downloaded again. "unrepairable" lists the missing or
-        broken days the plan cannot download (older than its history, or a dataset it lacks).
+        Returns {"missing": [...], "broken": [...], "unrepairable": [...], "stray": [...]} as ISO
+        dates; with repair=True the affected days are downloaded again. "unrepairable" lists the
+        missing or broken days the plan cannot download (older than its history, or a dataset it
+        lacks). "stray" (bars_day): dates in the year files that no catalogued day accounts for,
+        such as rows dated by a wrong rule; repair=True deletes them.
         """
         spec = FLAT_DATASETS[dataset]
         keys = self.catalog.partition_keys(dataset)
         if not keys and start is None:
-            return {"missing": [], "broken": [], "unrepairable": []}
+            return {"missing": [], "broken": [], "unrepairable": [], "stray": []}
         start_d = to_date(start) or date.fromisoformat(keys[0])
         end_d = to_date(end) or (date.fromisoformat(keys[-1]) if keys else today_et())
         remote = {f.day.isoformat() for f in self.flat_client.list_files(spec.s3_dir, start_d, end_d)}
@@ -606,15 +608,19 @@ class Ingestor:
         missing = sorted(remote - have.keys())
         broken = []
         day_years: dict[int, set[date]] = {}
+        if dataset == "bars_day":
+            for year in range(start_d.year, end_d.year + 1):
+                try:
+                    day_years[year] = set(pl.read_parquet(self.layout.bars_day_file(year),
+                                                          columns=["date"])["date"].unique())
+                except Exception:
+                    day_years[year] = set()
+        stray_in = {year: [d for d in days if start_d <= d <= end_d and d.isoformat() not in have]
+                    for year, days in day_years.items()}
+        stray = sorted(d.isoformat() for days in stray_in.values() for d in days)
         for key, part in have.items():
             day = date.fromisoformat(key)
             if dataset == "bars_day":
-                if day.year not in day_years:
-                    path = self.layout.bars_day_file(day.year)
-                    try:
-                        day_years[day.year] = set(pl.read_parquet(path, columns=["date"])["date"].unique())
-                    except Exception:
-                        day_years[day.year] = set()
                 if part["rows"] and day not in day_years[day.year]:
                     broken.append(key)
                 continue
@@ -632,6 +638,13 @@ class Ingestor:
         if unrepairable:
             log.warning("%s: %d missing or broken day(s) cannot be downloaded on the %s plan",
                         dataset, len(unrepairable), self.settings.plan)
+        if repair and stray:
+            with self.writer("verify --repair"):
+                for year, drop in stray_in.items():
+                    if drop:
+                        path = self.layout.bars_day_file(year)
+                        write_parquet(pl.read_parquet(path).filter(~pl.col("date").is_in(drop)), path)
+                log.info("bars_day: removed rows on %d stray date(s): %s", len(stray), ", ".join(stray))
         if repair and (missing or broken):
             todo = sorted((set(missing) | set(broken)) - set(unrepairable))
             with self.writer("verify --repair"):
@@ -640,7 +653,7 @@ class Ingestor:
                 for key in todo:
                     tickers = (have.get(key, {}).get("detail") or {}).get("tickers")
                     self.flat(dataset, start=key, end=key, tickers=tickers)
-        return {"missing": missing, "broken": sorted(broken), "unrepairable": unrepairable}
+        return {"missing": missing, "broken": sorted(broken), "unrepairable": unrepairable, "stray": stray}
 
 
 def guard_snapshot(old: pl.DataFrame | None, new: pl.DataFrame, spec: RestSpec,

@@ -65,7 +65,7 @@ Invariants:
   rest are `deferred`. A run by hand only warns. A catch-up defers a step whose input failed
   again in it; a full run still runs every step.
 - One run at a time (flock on `_run/nightly.lock`); a second run exits 0 and records nothing.
-- Only public APIs of the other packages (`Store.coverage/stream_status/trading_days`,
+- Only public APIs of the other packages (`Store.coverage/stream_status/trading_days/bars`,
   `EdgarStore.status`, `FinraStore.status`, `Vinculum.status`, `Nanoprobe.status`, `RiskModel.status`,
   `transwarp_conduit.Journal/OrderSheet/load_settings`, each package's `load_settings` /
   `ENV_ROOT` for the plist): a status field another package adds or renames is picked up here.

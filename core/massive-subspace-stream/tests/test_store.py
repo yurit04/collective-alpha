@@ -91,6 +91,23 @@ def test_session_filter_respects_early_close(store):
     assert extended["close"].to_list() == [1.0, 4.0]
 
 
+def test_overnight_minutes_are_extended_hours_of_their_trading_day(store, settings):
+    """Since 2026-12-07 a minute file starts at 21:00 ET the evening before; those bars carry the
+    file's day and stay out of the regular session."""
+    day = date(2026, 12, 7)
+    minute = bars_frame([
+        ("SPY", day, utc(2026, 12, 7, 2, 0), 1, 1, 1, 1, 1.0, 1),      # 21:00 ET Sunday, overnight
+        ("SPY", day, utc(2026, 12, 7, 14, 30), 2, 2, 2, 2, 1.0, 1),    # 09:30 ET regular
+    ])
+    layout = Layout(settings.data_root)
+    write_parquet(minute, layout.bars_minute_file(day))
+    Catalog(layout.catalog_path).mark("bars_minute", day.isoformat(), minute.height, 0)
+    span = {"start": day, "end": day, "freq": "1min"}
+    assert store.bars("SPY", session="regular", **span)["close"].to_list() == [2.0]
+    assert store.bars("SPY", session="extended", **span)["close"].to_list() == [1.0]
+    assert store.bars("SPY", start="2026-12-06", end="2026-12-06", freq="1min").height == 0
+
+
 def test_minute_bars_need_a_start_for_all_tickers(store):
     with pytest.raises(ValueError, match="start"):
         store.bars(freq="1min")
