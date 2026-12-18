@@ -23,18 +23,19 @@ plus `tickers.csv` (descriptions, rows, days) and `MOVE_proxy_treasury_realized_
 | Group | Tickers |
 |---|---|
 | Equity | SPY, QQQ, IWM, XLF, KRE, XLE |
-| Volatility | VIXY |
-| Investment grade | LQD, VCSH, VCIT, VCLT |
-| High yield, loans, EM | HYG, JNK, ANGL, BKLN, EMB |
+| Volatility | VIXY, VXX, UVXY |
+| Investment grade | LQD, VCSH, IGSB, VCIT, IGIB, SPIB, VCLT |
+| High yield, loans, CLOs, EM | HYG, JNK, USHY, ANGL, BKLN, JAAA, EMB |
 | Treasuries | SHY, IEF, TLT |
 | CDX proxies (rate-hedged credit) | IGHG, LQDH (IG); HYGH, HYHG (HY) |
 | MOVE proxies (rate options) | IVOL, PFIX |
 
 - Prices are raw; `adj_close` is split- and dividend-adjusted (bond ETFs drop monthly on ex-dates).
-  `session` is `regular` or `extended`. Minutes without trades have no row.
+  `session` is `regular` or `extended`. Minutes without trades have no row. VXX and UVXY had
+  reverse splits in recent years: their raw prices jump, `adj_close` does not.
 - MOVE (ICE) is not in Massive and the plan has no index data; CDX trades over the counter. Both
   come through the ETF proxies above. The rate-hedged ETFs are thin (20-70 regular minutes a day).
 - The realized vol file: per day, SHY/IEF/TLT price vol from 5-minute regular-session returns,
   annualized in %, and the number of returns. Divide by duration (about 7 for IEF) for yield
   terms; it leaves out overnight moves and runs below the implied MOVE.
-- Size: about 820 MB for 3 years.
+- Size: about 1 GB for 3 years.
