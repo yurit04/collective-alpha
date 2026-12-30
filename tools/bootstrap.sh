@@ -21,7 +21,8 @@
 #   queen      queen build                                               (minutes)
 #   services   macOS: the launchd nightly run (`collective service install --replace`) and the
 #              stream (`subspace service install --only stream`). Linux: the systemd user units in
-#              tools/systemd/ (WSL2 without systemd: a crontab line for the nightly run)
+#              tools/systemd/ (WSL2 without systemd: a crontab line for the nightly run). WSL2
+#              also: a Windows logon task that keeps WSL running (tools/windows/wsl-keepalive.ps1)
 #   status     collective status
 #
 # Options:
@@ -56,7 +57,7 @@ WSL=0
 if [ "$OS" = Linux ] && grep -qi microsoft /proc/version 2>/dev/null; then WSL=1; fi
 
 FROM="" ONLY="" SINCE="" MINUTE=1 SERVICES=1 YES=0 DRY=0 STREAM=""
-usage() { sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; }
 need_arg() { [ $# -ge 2 ] && [ -n "$2" ] || { echo "$1 needs a value" >&2; exit 2; }; }
 ARGS=("$@")
 while [ $# -gt 0 ]; do
@@ -239,6 +240,15 @@ render_unit() {   # tools/systemd/<unit> with this checkout, the run time and ev
         awk -v cal="$cal" '$0 == "OnCalendar=@SCHEDULE@" { printf "%s", cal; next } { print }'
 }
 
+wsl_keepalive() {   # WSL2 stops seconds after boot, mid-run, unless a Windows process keeps it up
+    local script="$REPO/tools/windows/wsl-keepalive.ps1" distro=${WSL_DISTRO_NAME:-Ubuntu}
+    if ! command -v powershell.exe > /dev/null; then
+        warn "powershell.exe not found (WSL interop off?): run $script -Distro $distro in Windows, or runs stop whenever no terminal is open"
+        return 0
+    fi
+    run powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$script")" -Distro "$distro"
+}
+
 step_services() {
     if [ "$OS" = Darwin ]; then
         tool collective service install --replace
@@ -279,7 +289,7 @@ step_services() {
             loginctl enable-linger "$USER" 2>/dev/null || \
                 warn "could not enable lingering; run \`sudo loginctl enable-linger $USER\` so the timer runs without a login"
         fi
-        [ "$WSL" = 1 ] && say "WSL2: the timer only fires while the WSL VM runs (Windows stops it some time after the last terminal closes)."
+        [ "$WSL" = 1 ] && wsl_keepalive
         run systemctl --user list-timers collective-sync.timer --no-pager
         return
     fi
@@ -303,6 +313,7 @@ step_services() {
         { crontab -l 2>/dev/null | grep -v -e "$CRON_TAG" -e nightly_sync.sh; printf "%s" "$lines"; } | crontab -
     fi
     say "cron must be running: \`sudo service cron start\` (WSL2 starts no services by itself)."
+    [ "$WSL" = 1 ] && wsl_keepalive
     [ "$STREAM" = 1 ] && warn "the stream needs systemd here; it was not installed"
 }
 

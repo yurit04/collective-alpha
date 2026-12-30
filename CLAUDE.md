@@ -12,6 +12,7 @@ projects/subspace-probe/notebooks/<core-package>/   demo notebooks, one folder p
 tools/check_architecture.py   enforces the dependency rules below
 tools/bootstrap.sh, reset.sh  build everything from nothing / stop all jobs and delete the stores (macOS, Linux, WSL2)
 tools/nightly_sync.sh, systemd/   the nightly run on Linux (systemd user units installed by bootstrap.sh)
+tools/windows/wsl-keepalive.ps1   WSL2: Windows logon task that keeps WSL up for the nightly run (bootstrap.sh installs, reset.sh removes)
 tests/                 repo-level tests (architecture rules, dry runs of bootstrap.sh and reset.sh)
 .github/workflows/ci.yml      lint, dependency rules and offline tests on push and pull request (3.12, 3.13)
 docs/decisions/        short design records: why X over Y
