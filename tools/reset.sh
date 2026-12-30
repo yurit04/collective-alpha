@@ -11,7 +11,7 @@
 #
 # Jobs: on macOS every ~/Library/LaunchAgents/com.collective-alpha.*.plist (the nightly run, the
 # stream, the old per-package schedules); on Linux every collective-* systemd user unit and the
-# crontab lines tools/bootstrap.sh adds. Stores: whatever `collective roots` resolves (each
+# crontab lines tools/bootstrap.sh adds, and on WSL2 the Windows task that keeps WSL running. Stores: whatever `collective roots` resolves (each
 # package's own settings, collective.toml, *_DATA_ROOT), so a moved root is found too. Refuses
 # when a store to delete holds the kept journal or archive.
 #
@@ -25,6 +25,7 @@ OS=$(uname -s)
 CRON_TAG="# collective-alpha"
 ROOTS_ENV="$HOME/.config/collective-alpha/roots.env"
 TOOLS="subspace|cortical|sensor|vinculum|nanoprobe|queen|conduit|adapt|collective"
+KEEPALIVE="WSL keep-alive (collective-alpha)"   # tools/windows/wsl-keepalive.ps1
 
 YES=0 DRY=0 JOURNAL=0 ARCHIVE=0 FORCE=0
 usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -99,8 +100,16 @@ stop_systemd() {
     fi
 }
 
+stop_wsl_keepalive() {   # the Windows logon task tools/bootstrap.sh adds on WSL2
+    grep -qi microsoft /proc/version 2>/dev/null && command -v schtasks.exe > /dev/null || return 0
+    schtasks.exe /Query /TN "$KEEPALIVE" > /dev/null 2>&1 || return 0
+    say "  Windows task: $KEEPALIVE"
+    act schtasks.exe /End /TN "$KEEPALIVE" 2>&1 | tr -d '\r' | sed '/^$/d; s/^/  /'
+    act schtasks.exe /Delete /TN "$KEEPALIVE" /F 2>&1 | tr -d '\r' | sed '/^$/d; s/^/  /'
+}
+
 head_ "Stopping scheduled jobs"
-if [ "$OS" = Darwin ]; then stop_launchd; else stop_systemd; fi
+if [ "$OS" = Darwin ]; then stop_launchd; else stop_systemd; stop_wsl_keepalive; fi
 
 # ------------------------------------------------------------------ 2. running processes
 # Any collective CLI started from this checkout's .venv: the stream, a backfill, a nightly run.
